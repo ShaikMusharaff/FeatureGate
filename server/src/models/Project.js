@@ -29,6 +29,11 @@ const projectSchema = new mongoose.Schema(
       required: true,
       immutable: true,
     },
+    flagMutationVersion: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
   },
   { timestamps: true },
 );

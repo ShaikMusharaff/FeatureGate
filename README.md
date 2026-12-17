@@ -1,6 +1,6 @@
 # FeatureGate
 
-FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the Phase 1 foundation, Phase 2 developer authentication, and Phase 3 project/environment management. Feature flags and release evaluation are planned for later phases.
+FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the Phase 1 foundation, Phase 2 developer authentication, Phase 3 project/environment management, and Phase 4 feature flag configuration management. Deterministic user evaluation and external SDK/API integration remain future work.
 
 ## Stack
 
@@ -56,6 +56,12 @@ FeatureGate is a dynamic feature-flag and release-management platform built incr
 - `PATCH /api/v1/projects/:projectId` — Updates only `name` and/or `description`; rejects unknown fields and empty updates. The initial project key is immutable.
 - `DELETE /api/v1/projects/:projectId` — Transactionally deletes an owned project and its environments; returns `204`.
 - `GET /api/v1/projects/:projectId/environments` — Lists the owned project’s environments in Development, Staging, Production order.
+- `POST /api/v1/projects/:projectId/flags` — Creates a project flag and initializes disabled, 0% configurations for each project environment. Example: `{ "name": "AI Career Chatbot", "key": "ai_career_chatbot", "description": "Career assistant" }`.
+- `GET /api/v1/projects/:projectId/flags` — Lists the project’s flags, newest first, including each environment configuration.
+- `GET /api/v1/projects/:projectId/flags/:flagId` — Returns one flag belonging to the owned project.
+- `PATCH /api/v1/projects/:projectId/flags/:flagId` — Updates only `name` and/or `description`; flag key and configurations are immutable through this endpoint.
+- `DELETE /api/v1/projects/:projectId/flags/:flagId` — Deletes the flag and all its environment configurations; returns `204`.
+- `PATCH /api/v1/projects/:projectId/flags/:flagId/environments/:environmentId` — Updates only the selected environment’s `enabled` and/or `rolloutPercentage` fields. Example: `{ "enabled": true, "rolloutPercentage": 25 }`; partial updates are supported.
 
 The JWT is never returned in JSON or stored by the frontend. It is an HttpOnly,
 `SameSite=Lax`, path `/` cookie; it is marked `Secure` in production and expires
@@ -83,16 +89,43 @@ unique within that project. Environment documents are separate so they can be
 referenced later by flags and environment-specific API keys.
 
 Creating or deleting a project and its environments runs in a MongoDB
-transaction. The MongoDB deployment must be a replica set or sharded cluster
-with transaction support (MongoDB Atlas supports this); a standalone MongoDB
-server receives an explicit HTTP 503 rather than risking a partial write.
-Project reads and writes always constrain both the project ID and authenticated
-owner ID, and inaccessible projects are returned as `404`.
+transaction. Feature flag creation and project deletion also use transactions:
+creating a flag first updates a coordination version on its parent project,
+which serializes flag creation against deletion of that same project. Project
+deletion then removes its flags, environments, and project in one transaction.
+The MongoDB deployment must be a replica set or sharded cluster with
+transaction support (MongoDB Atlas supports this); a standalone MongoDB server
+receives an explicit HTTP 503 rather than risking a partial write.
+
+Each FeatureFlag references its parent project and has an immutable key unique
+within that project (`{ projectId, key }`). Its configuration subdocuments
+reference each environment and store an independent boolean `enabled` and
+integer `rolloutPercentage` from 0 to 100. New flags always begin disabled at
+0% in Development, Staging, and Production; client-supplied environment
+configurations are not accepted. The key is generated from the name using
+lowercase underscore-separated words by default and may be customized during
+creation. The unique database index handles duplicate-key races.
+
+Environment updates use MongoDB array filters to modify only the matching
+configuration fields. Unspecified fields and all other environments remain
+unchanged. Concurrent updates to different environments target separate
+array elements; concurrent writes to the same field use last-write-wins
+semantics. Disabling a flag preserves its rollout percentage. Rollout values
+describe eligibility configuration, not an exact measured percentage of
+active users. These values are not evaluated against users in Phase 4; the
+deterministic evaluation engine is deferred to Phase 5.
+
+Project reads and flag/environment writes constrain resources by their parent
+project and authenticated owner. Inaccessible projects or flags return `404`.
+Flag listing is currently unpaginated and intended for the assessment MVP;
+pagination may be needed as projects grow.
 
 The protected dashboard at `/projects` displays projects fetched from the API.
 Open a project at `/projects/:projectId`; its selected environment is retained
-in the `?environment=development` query parameter. Feature-flag controls are
-intentionally not present until Phase 4.
+in the `?environment=development` query parameter. The project details page
+shows flag counts, search/status filters, flag CRUD, and environment-specific
+toggle and rollout controls based on API data. Production changes prompt for
+confirmation.
 
 ## Verification Commands
 

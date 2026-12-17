@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarDays, Code2, Layers3, Loader2, ServerCrash } from "lucide-react";
+import { ArrowLeft, CalendarDays, Code2, Loader2, ServerCrash } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import ProjectDialog from "../components/projects/ProjectDialog.jsx";
 import EnvironmentSelector from "../components/projects/EnvironmentSelector.jsx";
+import FeatureFlagDashboard from "../components/flags/FeatureFlagDashboard.jsx";
 import { extractApiError } from "../lib/api.js";
 import { fetchProject } from "../services/projectService.js";
 
@@ -102,20 +103,6 @@ export default function ProjectDetailsPage() {
             </div>
             {environments.length > 0 && <EnvironmentSelector environments={environments} selectedKey={selectedEnvironment} />}
           </div>
-          {selected && (
-            <div className="mt-6 rounded-lg border border-slate-800 bg-slate-950/70 p-5">
-              <div className="flex items-center gap-3">
-                <span className={`h-2.5 w-2.5 rounded-full ${selected.key === "production" ? "bg-emerald-400" : selected.key === "staging" ? "bg-amber-400" : "bg-cyan-400"}`} />
-                <h3 className="font-medium text-white">{selected.name}</h3>
-                <code className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-xs text-slate-400">{selected.key}</code>
-              </div>
-              <div className="mt-5 flex min-h-40 flex-col items-center justify-center rounded-lg border border-dashed border-slate-800 px-5 text-center">
-                <Layers3 className="h-6 w-6 text-slate-500" />
-                <p className="mt-3 text-sm font-medium text-slate-200">Feature flags are coming in Phase 4</p>
-                <p className="mt-1 max-w-md text-xs leading-5 text-slate-500">This environment is ready. Add feature flags in the next phase to control staged releases.</p>
-              </div>
-            </div>
-          )}
         </div>
 
         <aside className="h-fit rounded-xl border border-slate-800 bg-slate-900/60 p-5">
@@ -136,6 +123,8 @@ export default function ProjectDetailsPage() {
           </dl>
         </aside>
       </div>
+
+      {selected && <FeatureFlagDashboard projectId={projectId} environment={selected} />}
 
       {dialog && (
         <ProjectDialog
