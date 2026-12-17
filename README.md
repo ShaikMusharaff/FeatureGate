@@ -1,6 +1,6 @@
 # FeatureGate
 
-FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the verified Phase 1 foundation and complete Phase 2 developer authentication (API + React UI); project and feature-flag management will follow in subsequent phases.
+FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the Phase 1 foundation, Phase 2 developer authentication, and Phase 3 project/environment management. Feature flags and release evaluation are planned for later phases.
 
 ## Stack
 
@@ -50,6 +50,12 @@ FeatureGate is a dynamic feature-flag and release-management platform built incr
 - `POST /api/v1/auth/login` — Authenticates credentials and establishes the same cookie session. Invalid credentials return a generic `401`.
 - `GET /api/v1/auth/me` — Reads the HttpOnly cookie and returns the safe authenticated developer profile.
 - `POST /api/v1/auth/logout` — Requires the CSRF cookie/header pair, clears the session and CSRF cookies, and responds with `{ "data": { "message": "Logged out successfully" } }`.
+- `POST /api/v1/projects` — Creates an owned project and its default environments. Example request: `{ "name": "JobNest", "description": "Recruitment platform" }`; responds `201` with `{ "data": { "project": { "_id", "name", "key", "description", "ownerId", "environments" } } }`.
+- `GET /api/v1/projects` — Lists only the signed-in developer’s projects, newest first, with their environments.
+- `GET /api/v1/projects/:projectId` — Returns one owned project and its environments; missing and foreign-owned resources return `404`.
+- `PATCH /api/v1/projects/:projectId` — Updates only `name` and/or `description`; rejects unknown fields and empty updates. The initial project key is immutable.
+- `DELETE /api/v1/projects/:projectId` — Transactionally deletes an owned project and its environments; returns `204`.
+- `GET /api/v1/projects/:projectId/environments` — Lists the owned project’s environments in Development, Staging, Production order.
 
 The JWT is never returned in JSON or stored by the frontend. It is an HttpOnly,
 `SameSite=Lax`, path `/` cookie; it is marked `Secure` in production and expires
@@ -64,6 +70,29 @@ Secure`, HTTPS, explicit credentialed CORS origins, and a CSRF strategy suitable
 for that deployment. Do not use wildcard origins with credentials. Clearing
 the cookie on logout does not revoke a JWT that has already been stolen; it
 remains usable until its configured expiration.
+
+## Project and Environment Data
+
+Each project references its owner through `ownerId`; an owner can have many
+projects. A project has a lowercase URL-friendly key derived once from its
+initial name and a compound unique index on `{ ownerId, key }`, so different
+developers may reuse a key while one developer cannot. Renaming a project
+does not change its key. Each environment references a project by `projectId`;
+the compound `{ projectId, key }` index ensures default environment keys are
+unique within that project. Environment documents are separate so they can be
+referenced later by flags and environment-specific API keys.
+
+Creating or deleting a project and its environments runs in a MongoDB
+transaction. The MongoDB deployment must be a replica set or sharded cluster
+with transaction support (MongoDB Atlas supports this); a standalone MongoDB
+server receives an explicit HTTP 503 rather than risking a partial write.
+Project reads and writes always constrain both the project ID and authenticated
+owner ID, and inaccessible projects are returned as `404`.
+
+The protected dashboard at `/projects` displays projects fetched from the API.
+Open a project at `/projects/:projectId`; its selected environment is retained
+in the `?environment=development` query parameter. Feature-flag controls are
+intentionally not present until Phase 4.
 
 ## Verification Commands
 

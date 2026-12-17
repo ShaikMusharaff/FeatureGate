@@ -64,7 +64,7 @@ export default function RegisterPage() {
         password,
       });
       toast.success(`Account created for ${user.name}`);
-      navigate("/workspace", { replace: true });
+      navigate("/projects", { replace: true });
     } catch (error) {
       const parsed = extractApiError(error, "Unable to create account");
       setErrorMsg(parsed.message);

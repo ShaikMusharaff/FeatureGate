@@ -52,7 +52,7 @@ export default function Navbar() {
           {isAuthenticated ? (
             <>
               <NavLink
-                to="/workspace"
+                to="/projects"
                 className={({ isActive }) =>
                   `rounded-lg px-3 py-1.5 font-medium transition ${
                     isActive
@@ -61,7 +61,7 @@ export default function Navbar() {
                   }`
                 }
               >
-                Workspace
+                Projects
               </NavLink>
               <span className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 sm:inline-flex">
                 <UserIcon className="h-3.5 w-3.5 text-cyan-400" />
