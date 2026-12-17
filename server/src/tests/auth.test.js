@@ -80,10 +80,12 @@ const developer = {
   email: "developer@example.test",
   password: "correct-horse-42",
 };
+const allowedOrigin = "http://localhost:5173";
 
 async function registerDeveloper(overrides = {}) {
   return request(app)
-    .post("/api/auth/register")
+    .post("/api/v1/auth/register")
+    .set("Origin", allowedOrigin)
     .send({ ...developer, ...overrides });
 }
 
@@ -96,8 +98,20 @@ describe("developer authentication", () => {
       name: developer.name,
       email: developer.email,
     });
-    expect(response.body.data.token).toEqual(expect.any(String));
+    expect(response.body.data.token).toBeUndefined();
     expect(response.body.data.user.passwordHash).toBeUndefined();
+    const cookies = response.headers["set-cookie"];
+    expect(cookies).toHaveLength(2);
+    expect(cookies[0]).toMatch(/^featuregate_session=/);
+    expect(cookies[0]).toMatch(/HttpOnly/i);
+    expect(cookies[0]).toMatch(/Path=\//i);
+    expect(cookies[0]).toMatch(/SameSite=Lax/i);
+    expect(cookies[0]).toMatch(/Max-Age=/i);
+    const cookieMaxAge = Number(cookies[0].match(/Max-Age=(\d+)/i)[1]);
+    expect(cookieMaxAge).toBeGreaterThan(86000);
+    expect(cookieMaxAge).toBeLessThanOrEqual(86400);
+    expect(cookies[1]).toMatch(/^featuregate_csrf=/);
+    expect(cookies[1]).not.toMatch(/HttpOnly/i);
 
     const stored = await User.findOne({ email: developer.email }).select("+passwordHash");
     expect(stored.passwordHash).not.toBe(developer.password);
@@ -111,6 +125,9 @@ describe("developer authentication", () => {
   });
 
   it("rejects malformed registration input", async () => {
+    const invalidEmail = await registerDeveloper({ email: "not-an-email" });
+    expect(invalidEmail.status).toBe(400);
+
     const response = await registerDeveloper({ password: "short" });
     expect(response.status).toBe(400);
 
@@ -124,31 +141,42 @@ describe("developer authentication", () => {
     await registerDeveloper();
 
     const success = await request(app)
-      .post("/api/auth/login")
+      .post("/api/v1/auth/login")
+      .set("Origin", allowedOrigin)
       .send({ email: developer.email, password: developer.password });
     expect(success.status).toBe(200);
-    expect(success.body.data.token).toEqual(expect.any(String));
+    expect(success.body.data.token).toBeUndefined();
+    expect(success.headers["set-cookie"][0]).toMatch(/^featuregate_session=/);
 
     const failure = await request(app)
-      .post("/api/auth/login")
+      .post("/api/v1/auth/login")
+      .set("Origin", allowedOrigin)
       .send({ email: developer.email, password: "incorrect-password" });
     expect(failure.status).toBe(401);
+    const unknownEmail = await request(app)
+      .post("/api/v1/auth/login")
+      .set("Origin", allowedOrigin)
+      .send({ email: "missing@example.test", password: developer.password });
+    expect(unknownEmail.status).toBe(401);
   });
 
   it("returns current user for a valid token and rejects missing or invalid tokens", async () => {
     const registration = await registerDeveloper();
-    const token = registration.body.data.token;
+    const authCookie = registration.headers["set-cookie"]
+      .find((cookie) => cookie.startsWith("featuregate_session="))
+      .split(";")[0];
 
     const success = await request(app)
-      .get("/api/auth/me")
-      .set("Authorization", `Bearer ${token}`);
+      .get("/api/v1/auth/me")
+      .set("Cookie", authCookie);
     expect(success.status).toBe(200);
     expect(success.body.data.user.email).toBe(developer.email);
     expect(success.body.data.user.passwordHash).toBeUndefined();
+    expect(success.headers["access-control-allow-credentials"]).toBe("true");
 
-    expect((await request(app).get("/api/auth/me")).status).toBe(401);
+    expect((await request(app).get("/api/v1/auth/me")).status).toBe(401);
     expect((await request(app)
-      .get("/api/auth/me")
+      .get("/api/v1/auth/me")
       .set("Authorization", "Bearer invalid.token.value")).status).toBe(401);
   });
 
@@ -165,9 +193,25 @@ describe("developer authentication", () => {
     );
 
     const response = await request(app)
-      .get("/api/auth/me")
-      .set("Authorization", `Bearer ${expiredToken}`);
+      .get("/api/v1/auth/me")
+      .set("Cookie", `featuregate_session=${expiredToken}`);
     expect(response.status).toBe(401);
+
+    const wrongAlgorithm = jwt.sign(
+      {},
+      config.JWT_SECRET,
+      {
+        subject: new mongoose.Types.ObjectId().toString(),
+        expiresIn: "1h",
+        issuer: "featuregate",
+        audience: "featuregate-management",
+        algorithm: "HS384",
+      },
+    );
+    const rejectedAlgorithm = await request(app)
+      .get("/api/v1/auth/me")
+      .set("Cookie", `featuregate_session=${wrongAlgorithm}`);
+    expect(rejectedAlgorithm.status).toBe(401);
   });
 
   it("rejects unknown fields in register and login payloads", async () => {
@@ -175,14 +219,16 @@ describe("developer authentication", () => {
     expect(regResponse.status).toBe(400);
 
     const loginResponse = await request(app)
-      .post("/api/auth/login")
+      .post("/api/v1/auth/login")
+      .set("Origin", allowedOrigin)
       .send({ email: developer.email, password: developer.password, extra: true });
     expect(loginResponse.status).toBe(400);
   });
 
   it("rejects malformed Authorization headers and tokens for deleted users", async () => {
     const badScheme = await request(app)
-      .get("/api/auth/me")
+      .get("/api/v1/auth/me")
+      .set("Origin", allowedOrigin)
       .set("Authorization", "Token abc.def.ghi");
     expect(badScheme.status).toBe(401);
 
@@ -198,8 +244,48 @@ describe("developer authentication", () => {
     );
 
     const missingUserRes = await request(app)
-      .get("/api/auth/me")
-      .set("Authorization", `Bearer ${missingUserToken}`);
+      .get("/api/v1/auth/me")
+      .set("Cookie", `featuregate_session=${missingUserToken}`);
     expect(missingUserRes.status).toBe(401);
+  });
+
+  it("rejects untrusted origins and missing or mismatched CSRF tokens on logout", async () => {
+    const blocked = await request(app)
+      .post("/api/v1/auth/login")
+      .set("Origin", "https://attacker.example")
+      .send({ email: developer.email, password: developer.password });
+    expect(blocked.status).toBe(403);
+
+    const registration = await registerDeveloper();
+    const authCookie = registration.headers["set-cookie"]
+      .find((cookie) => cookie.startsWith("featuregate_session="))
+      .split(";")[0];
+    const csrfCookie = registration.headers["set-cookie"]
+      .find((cookie) => cookie.startsWith("featuregate_csrf="))
+      .split(";")[0];
+    const csrfValue = csrfCookie.split("=")[1];
+
+    const missingCsrf = await request(app)
+      .post("/api/v1/auth/logout")
+      .set("Origin", allowedOrigin)
+      .set("Cookie", `${authCookie}; ${csrfCookie}`);
+    expect(missingCsrf.status).toBe(403);
+
+    const mismatch = await request(app)
+      .post("/api/v1/auth/logout")
+      .set("Origin", allowedOrigin)
+      .set("Cookie", `${authCookie}; ${csrfCookie}`)
+      .set("X-CSRF-Token", "wrong-token");
+    expect(mismatch.status).toBe(403);
+
+    const logout = await request(app)
+      .post("/api/v1/auth/logout")
+      .set("Origin", allowedOrigin)
+      .set("Cookie", `${authCookie}; ${csrfCookie}`)
+      .set("X-CSRF-Token", csrfValue);
+    expect(logout.status).toBe(200);
+    expect(logout.headers["set-cookie"].some((cookie) =>
+      cookie.startsWith("featuregate_session=;") && /Expires=/i.test(cookie),
+    )).toBe(true);
   });
 });

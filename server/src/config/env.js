@@ -21,12 +21,15 @@ if (!parsed.success) {
 }
 
 const rawOrigins = parsed.data.CLIENT_ORIGINS ?? parsed.data.CLIENT_URL ?? "http://localhost:5173";
+const clientOrigins = rawOrigins
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 export const config = Object.freeze({
   ...parsed.data,
   CLIENT_URL: parsed.data.CLIENT_URL ?? "http://localhost:5173",
-  clientOrigins: rawOrigins
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean),
+  clientOrigins,
+  authCookieName: "featuregate_session",
+  csrfCookieName: "featuregate_csrf",
 });

@@ -20,6 +20,7 @@ function createToken(user) {
     expiresIn: config.JWT_EXPIRES_IN,
     issuer: "featuregate",
     audience: "featuregate-management",
+    algorithm: "HS256",
   });
 }
 
@@ -27,9 +28,13 @@ export async function registerDeveloper({ name, email, password }) {
   const passwordHash = await bcrypt.hash(password, PASSWORD_ROUNDS);
   const user = await User.create({ name, email, passwordHash });
 
+  const token = createToken(user);
+  const claims = jwt.decode(token);
+
   return {
     user: toPublicUser(user),
-    token: createToken(user),
+    token,
+    expiresAt: claims.exp * 1000,
   };
 }
 
@@ -40,9 +45,13 @@ export async function loginDeveloper({ email, password }) {
     return null;
   }
 
+  const token = createToken(user);
+  const claims = jwt.decode(token);
+
   return {
     user: toPublicUser(user),
-    token: createToken(user),
+    token,
+    expiresAt: claims.exp * 1000,
   };
 }
 

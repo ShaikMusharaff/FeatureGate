@@ -13,7 +13,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { extractApiError } from "../lib/api.js";
 
 export default function WorkspacePage() {
-  const { user, refreshUser, logout } = useAuth();
+  const { user, refreshUser, clearSession } = useAuth();
   const [verifying, setVerifying] = useState(false);
 
   async function handleVerifySession() {
@@ -25,7 +25,7 @@ export default function WorkspacePage() {
       const parsed = extractApiError(error, "Session is no longer valid");
       toast.error(parsed.message);
       if (parsed.status === 401) {
-        logout();
+        clearSession();
       }
     } finally {
       setVerifying(false);

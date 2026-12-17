@@ -2,40 +2,30 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import {
   fetchCurrentUser,
   loginDeveloper,
+  logoutDeveloper,
   registerDeveloper,
 } from "../lib/api.js";
-import {
-  clearStoredToken,
-  getStoredToken,
-  setStoredToken,
-} from "../lib/authStorage.js";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(() => getStoredToken());
-  const [initializing, setInitializing] = useState(() => Boolean(getStoredToken()));
+  const [initializing, setInitializing] = useState(true);
 
-  const applySession = useCallback((nextUser, nextToken) => {
-    setStoredToken(nextToken);
-    setToken(nextToken);
+  const applySession = useCallback((nextUser) => {
     setUser(nextUser);
   }, []);
 
-  const logout = useCallback(() => {
-    clearStoredToken();
-    setToken(null);
+  const logout = useCallback(async () => {
+    await logoutDeveloper();
+    setUser(null);
+  }, []);
+
+  const clearSession = useCallback(() => {
     setUser(null);
   }, []);
 
   const refreshUser = useCallback(async () => {
-    const activeToken = getStoredToken();
-    if (!activeToken) {
-      setUser(null);
-      return null;
-    }
-
     const currentUser = await fetchCurrentUser();
     setUser(currentUser);
     return currentUser;
@@ -45,12 +35,6 @@ export function AuthProvider({ children }) {
     let active = true;
 
     async function hydrateSession() {
-      const existingToken = getStoredToken();
-      if (!existingToken) {
-        if (active) setInitializing(false);
-        return;
-      }
-
       try {
         const currentUser = await fetchCurrentUser();
         if (active) {
@@ -58,8 +42,6 @@ export function AuthProvider({ children }) {
         }
       } catch {
         if (active) {
-          clearStoredToken();
-          setToken(null);
           setUser(null);
         }
       } finally {
@@ -79,7 +61,7 @@ export function AuthProvider({ children }) {
   const login = useCallback(
     async (credentials) => {
       const data = await loginDeveloper(credentials);
-      applySession(data.user, data.token);
+      applySession(data.user);
       return data.user;
     },
     [applySession],
@@ -88,7 +70,7 @@ export function AuthProvider({ children }) {
   const register = useCallback(
     async (payload) => {
       const data = await registerDeveloper(payload);
-      applySession(data.user, data.token);
+      applySession(data.user);
       return data.user;
     },
     [applySession],
@@ -97,15 +79,15 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       user,
-      token,
       initializing,
-      isAuthenticated: Boolean(user && token),
+      isAuthenticated: Boolean(user),
       login,
       register,
       logout,
+      clearSession,
       refreshUser,
     }),
-    [user, token, initializing, login, register, logout, refreshUser],
+    [user, initializing, login, register, logout, clearSession, refreshUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

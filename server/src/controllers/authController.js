@@ -2,11 +2,13 @@ import {
   loginDeveloper,
   registerDeveloper,
 } from "../services/authService.js";
+import { clearAuthCookies, setAuthCookies } from "../utils/authCookies.js";
 
 export async function register(req, res, next) {
   try {
     const result = await registerDeveloper(req.validatedBody);
-    return res.status(201).json({ data: result });
+    setAuthCookies(res, result);
+    return res.status(201).json({ data: { user: result.user } });
   } catch (error) {
     if (
       error?.code === 11000 &&
@@ -28,7 +30,8 @@ export async function login(req, res, next) {
         error: { message: "Invalid email or password" },
       });
     }
-    return res.status(200).json({ data: result });
+    setAuthCookies(res, result);
+    return res.status(200).json({ data: { user: result.user } });
   } catch (error) {
     return next(error);
   }
@@ -40,4 +43,9 @@ export async function currentUser(req, res, next) {
   } catch (error) {
     return next(error);
   }
+}
+
+export function logout(req, res) {
+  clearAuthCookies(res);
+  return res.status(200).json({ data: { message: "Logged out successfully" } });
 }

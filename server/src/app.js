@@ -1,4 +1,5 @@
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import express from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
@@ -12,6 +13,7 @@ const app = express();
 app.disable("x-powered-by");
 app.use(helmet());
 app.use(cors({
+  credentials: true,
   origin(origin, callback) {
     if (!origin || config.clientOrigins.includes(origin)) {
       return callback(null, true);
@@ -23,6 +25,7 @@ app.use(cors({
   },
 }));
 app.use(express.json({ limit: "10kb" }));
+app.use(cookieParser());
 app.use("/api", rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
@@ -31,7 +34,7 @@ app.use("/api", rateLimit({
 }));
 
 app.use("/api/health", healthRoutes);
-app.use("/api/auth", authRoutes);
+app.use("/api/v1/auth", authRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 

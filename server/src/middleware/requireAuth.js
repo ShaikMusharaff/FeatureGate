@@ -8,18 +8,17 @@ function unauthorized(res) {
 }
 
 export async function requireAuth(req, res, next) {
-  const authorization = req.get("authorization");
-  const match = authorization?.match(/^Bearer ([^\s]+)$/i);
-
-  if (!match) {
+  const token = req.cookies?.[config.authCookieName];
+  if (!token) {
     return unauthorized(res);
   }
 
   let claims;
   try {
-    claims = jwt.verify(match[1], config.JWT_SECRET, {
+    claims = jwt.verify(token, config.JWT_SECRET, {
       issuer: "featuregate",
       audience: "featuregate-management",
+      algorithms: ["HS256"],
     });
   } catch {
     return unauthorized(res);

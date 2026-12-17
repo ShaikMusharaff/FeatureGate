@@ -7,10 +7,14 @@ export default function Navbar() {
   const { isAuthenticated, user, logout } = useAuth();
   const navigate = useNavigate();
 
-  function handleLogout() {
-    logout();
-    toast.success("Signed out");
-    navigate("/login", { replace: true });
+  async function handleLogout() {
+    try {
+      await logout();
+      toast.success("Signed out");
+      navigate("/login", { replace: true });
+    } catch {
+      toast.error("Unable to end your session. Please try again.");
+    }
   }
 
   return (
@@ -65,7 +69,7 @@ export default function Navbar() {
               </span>
               <button
                 type="button"
-                onClick={handleLogout}
+                onClick={() => void handleLogout()}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
               >
                 <LogOut className="h-3.5 w-3.5" />
