@@ -3,6 +3,7 @@ import express from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { config } from "./config/env.js";
+import authRoutes from "./routes/authRoutes.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import healthRoutes from "./routes/healthRoutes.js";
 
@@ -16,7 +17,9 @@ app.use(cors({
       return callback(null, true);
     }
 
-    return callback(new Error("Origin is not allowed by CORS"));
+    const corsError = new Error("Origin is not allowed by CORS");
+    corsError.status = 403;
+    return callback(corsError);
   },
 }));
 app.use(express.json({ limit: "10kb" }));
@@ -28,6 +31,7 @@ app.use("/api", rateLimit({
 }));
 
 app.use("/api/health", healthRoutes);
+app.use("/api/auth", authRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 

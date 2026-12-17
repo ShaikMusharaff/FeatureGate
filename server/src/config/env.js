@@ -5,7 +5,10 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   MONGODB_URI: z.string().min(1).default("mongodb://127.0.0.1:27017/featuregate"),
-  CLIENT_ORIGINS: z.string().default("http://localhost:5173"),
+  CLIENT_URL: z.string().optional(),
+  CLIENT_ORIGINS: z.string().optional(),
+  JWT_SECRET: z.string().min(32, "must be at least 32 characters"),
+  JWT_EXPIRES_IN: z.string().min(1).default("1d"),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -17,9 +20,13 @@ if (!parsed.success) {
   throw new Error(`Invalid environment configuration: ${details}`);
 }
 
+const rawOrigins = parsed.data.CLIENT_ORIGINS ?? parsed.data.CLIENT_URL ?? "http://localhost:5173";
+
 export const config = Object.freeze({
   ...parsed.data,
-  clientOrigins: parsed.data.CLIENT_ORIGINS.split(",")
+  CLIENT_URL: parsed.data.CLIENT_URL ?? "http://localhost:5173",
+  clientOrigins: rawOrigins
+    .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
 });

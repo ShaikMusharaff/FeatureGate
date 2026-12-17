@@ -5,7 +5,15 @@ import { config } from "./config/env.js";
 let server;
 
 async function start() {
-  await connectDatabase();
+  try {
+    await connectDatabase();
+    console.log("Connected to MongoDB");
+  } catch (error) {
+    console.error(
+      "MongoDB connection unavailable on startup; continuing in degraded mode:",
+      error.message,
+    );
+  }
 
   server = app.listen(config.PORT, () => {
     console.log(`FeatureGate API listening on port ${config.PORT}`);

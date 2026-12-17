@@ -1,57 +1,74 @@
-"# FeatureGate
+# FeatureGate
 
-FeatureGate is a feature-flag and release-management platform. It is being
-built incrementally as a MERN application; the current implementation is the
-Phase 1 foundation, not a completed feature-management product.
+FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the verified Phase 1 foundation and complete Phase 2 developer authentication (API + React UI); project and feature-flag management will follow in subsequent phases.
 
-## Current foundation
+## Stack
 
-- React, Vite, and Tailwind CSS client on `http://localhost:5173`
-- Express API on port `5000`
-- MongoDB connection managed by Mongoose
-- `GET /api/health` reports API and database readiness
-- Helmet security headers, configured CORS, JSON request size limit, and API
-  rate limiting
-- Express app exported separately from the server listener for API tests
+- **Backend**: Node.js (ES modules), Express 5, MongoDB & Mongoose, Zod, Helmet, CORS, `express-rate-limit`, `bcryptjs`, `jsonwebtoken`, `dotenv`
+- **Frontend**: React 19, Vite 6, Tailwind CSS 4, React Router 7, Axios, Lucide React, Sonner
+- **Testing**: Vitest & Supertest
 
 ## Prerequisites
 
-- Node.js 20 or later and npm
-- MongoDB running locally, or a MongoDB URI for a dedicated development database
+- Node.js 20 or later
+- A MongoDB connection string (local MongoDB or MongoDB Atlas)
 
 ## Setup
 
-1. Copy `server/.env.example` to `server/.env` and update `MONGODB_URI` and
-   `CLIENT_ORIGINS` if needed. Never commit `.env` files.
-2. Install and start the API:
+1. Create environment files from the examples (never commit actual `.env` files):
+   - Copy `server/.env.example` to `server/.env`, set `MONGODB_URI`, and replace `JWT_SECRET` with a unique random secret of at least 32 characters.
+   - Copy `client/.env.example` to `client/.env` (default `VITE_API_URL=http://localhost:5000/api`).
 
-   ```sh
-   npm --prefix server install
-   npm --prefix server run dev
+2. Install dependencies (on Windows PowerShell, use `npm.cmd` if `npm.ps1` is blocked by execution policy):
+
+   ```powershell
+   cd C:\Users\smush\OneDrive\Documents\FeatureGate\server
+   npm.cmd install
+
+   cd C:\Users\smush\OneDrive\Documents\FeatureGate\client
+   npm.cmd install
    ```
 
-3. In another terminal, install and start the client:
+3. Start the backend API (`http://localhost:5000`):
 
-   ```sh
-   npm --prefix client install
-   npm --prefix client run dev
+   ```powershell
+   cd C:\Users\smush\OneDrive\Documents\FeatureGate\server
+   npm.cmd run dev
    ```
 
-4. Check `http://localhost:5000/api/health`. A ready API returns HTTP 200 and
-   `{"status":"ok","database":"connected"}`. If MongoDB is disconnected, it
-   returns HTTP 503 with `status: "not_ready"`.
+4. Start the frontend client (`http://localhost:5173`) in a separate terminal:
 
-## Checks
+   ```powershell
+   cd C:\Users\smush\OneDrive\Documents\FeatureGate\client
+   npm.cmd run dev
+   ```
 
-- Backend tests: `npm --prefix server test`
-- Frontend production build: `npm --prefix client run build`
+## Health & Authentication Endpoints
 
-Tests must use a separate test database as database-backed tests are added.
+- `GET /api/health` — Returns `{ status: "ok", database: "connected", timestamp }` with HTTP `200` when MongoDB is connected, or `{ status: "not_ready", database: "disconnected", timestamp }` with HTTP `503` when MongoDB is unavailable.
+- `POST /api/auth/register` — Registers a developer account and returns a JWT token.
+- `POST /api/auth/login` — Authenticates a developer and returns a JWT token.
+- `GET /api/auth/me` — Returns the authenticated developer profile (`Authorization: Bearer <token>`).
 
-## Security notes
+## Verification Commands
 
-This is an early development foundation and is not production-ready. CORS
-origins are configured via `CLIENT_ORIGINS`; the API applies a general
-rate-limit baseline that should be replaced or supplemented with endpoint-
-specific limits as authentication and evaluation routes are added. Keep
-secrets in environment variables and use HTTPS when deployed." 
+- Backend tests (mocked/isolated, no external database required):
+
+  ```powershell
+  cd C:\Users\smush\OneDrive\Documents\FeatureGate\server
+  npm.cmd test
+  ```
+
+- Frontend production build:
+
+  ```powershell
+  cd C:\Users\smush\OneDrive\Documents\FeatureGate\client
+  npm.cmd run build
+  ```
+
+## Security Notes
+
+- Never place real database credentials or production `JWT_SECRET` values in `.env.example`.
+- `CLIENT_URL` (or comma-separated `CLIENT_ORIGINS`) restricts allowed browser origins via CORS.
+- `JWT_SECRET` must be at least 32 characters; `JWT_EXPIRES_IN` defaults to `1d`.
+- The frontend stores the developer JWT in `sessionStorage` (`client/src/lib/authStorage.js`) to keep sessions isolated to the browser tab while preserving refreshes.

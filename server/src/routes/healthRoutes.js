@@ -1,16 +1,8 @@
 import { Router } from "express";
-import { getDatabaseStatus } from "../config/database.js";
+import { checkHealth } from "../controllers/healthController.js";
 
 const router = Router();
 
-router.get("/", (req, res) => {
-  const database = getDatabaseStatus();
-  const ready = database === "connected";
-
-  return res.status(ready ? 200 : 503).json({
-    status: ready ? "ok" : "not_ready",
-    database,
-  });
-});
+router.get("/", checkHealth);
 
 export default router;
