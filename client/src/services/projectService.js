@@ -5,8 +5,8 @@ export async function fetchProjects() {
   return response.data.data.projects;
 }
 
-export async function fetchProject(projectId) {
-  const response = await apiClient.get(`/v1/projects/${projectId}`);
+export async function fetchProject(projectId, signal) {
+  const response = await apiClient.get(`/v1/projects/${projectId}`, { signal });
   return response.data.data.project;
 }
 

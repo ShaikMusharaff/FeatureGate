@@ -1,104 +1,152 @@
-import { useState } from "react";
-import { Check, Clipboard, FileCode2 } from "lucide-react";
-import { toast } from "sonner";
+import { FileCode2, ShieldAlert } from "lucide-react";
 import { apiBaseUrl } from "../../lib/api.js";
+import CopyButton from "../common/CopyButton.jsx";
 
 const API_ORIGIN = apiBaseUrl.replace(/\/api\/?$/, "");
 const singleEndpoint = `${API_ORIGIN}/api/v1/evaluate`;
 const bulkEndpoint = `${API_ORIGIN}/api/v1/evaluate/bulk`;
 
-const SINGLE_EXAMPLE = `const response = await fetch("${singleEndpoint}", {
-  method: "POST",
-  headers: {
-    Authorization: \`Bearer \${process.env.FEATUREGATE_API_KEY}\`,
-    "Content-Type": "application/json"
-  },
-  body: JSON.stringify({
-    flagKey: "ai_chatbot",
-    userId: String(user.id)
-  }),
-  signal: AbortSignal.timeout(2000)
-});
+const ENV_EXAMPLE = `FEATUREGATE_URL=${API_ORIGIN}
+FEATUREGATE_API_KEY=YOUR_API_KEY`;
 
-if (!response.ok) {
-  // Choose a fallback appropriate for this feature.
-  return false;
-}
+const SINGLE_EXAMPLE = `export async function isFeatureEnabled(flagKey, userId, fallback = false) {
+  try {
+    const response = await fetch("${singleEndpoint}", {
+      method: "POST",
+      headers: {
+        Authorization: \`Bearer \${process.env.FEATUREGATE_API_KEY}\`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        flagKey,
+        userId: String(userId),
+      }),
+      signal: AbortSignal.timeout(2000),
+    });
 
-const result = await response.json();
-return typeof result.data?.enabled === "boolean"
-  ? result.data.enabled
-  : false;`;
+    if (!response.ok) {
+      return fallback;
+    }
 
-const BULK_EXAMPLE = `const response = await fetch("${bulkEndpoint}", {
-  method: "POST",
-  headers: {
-    Authorization: \`Bearer \${process.env.FEATUREGATE_API_KEY}\`,
-    "Content-Type": "application/json"
-  },
-  body: JSON.stringify({
-    userId: String(user.id),
-    flagKeys: ["ai_chatbot", "resume_analyzer"]
-  }),
-  signal: AbortSignal.timeout(2000)
-});
+    const result = await response.json();
+    return typeof result?.data?.enabled === "boolean"
+      ? result.data.enabled
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}`;
 
-const result = await response.json();
-// result.data.flags contains the eligibility decisions.
-// result.data.reasons explains each decision.`;
+const BULK_EXAMPLE = `export async function evaluateFeatures(flagKeys, userId, fallbacks = {}) {
+  try {
+    const response = await fetch("${bulkEndpoint}", {
+      method: "POST",
+      headers: {
+        Authorization: \`Bearer \${process.env.FEATUREGATE_API_KEY}\`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        userId: String(userId),
+        flagKeys,
+      }),
+      signal: AbortSignal.timeout(2000),
+    });
+
+    if (!response.ok) {
+      return fallbacks;
+    }
+
+    const result = await response.json();
+    return result?.data?.flags ?? fallbacks;
+  } catch {
+    return fallbacks;
+  }
+}`;
+
+const CURL_EXAMPLE = `curl -X POST "${singleEndpoint}" \\
+  -H "Authorization: Bearer YOUR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"flagKey":"ai_chatbot","userId":"external-user-123"}'`;
+
+const POWERSHELL_EXAMPLE = `Invoke-RestMethod -Method Post -Uri "${singleEndpoint}" \`
+  -Headers @{ Authorization = "Bearer YOUR_API_KEY" } \`
+  -ContentType "application/json" \`
+  -Body '{"flagKey":"ai_chatbot","userId":"external-user-123"}'`;
+
+const SETUP_STEPS = [
+  "Create a project in FeatureGate.",
+  "Select the target environment (Development, Staging, or Production).",
+  "Create your feature flags and configure rollout settings.",
+  "Generate an environment-specific API key above and copy it once.",
+  "Add FEATUREGATE_URL and FEATUREGATE_API_KEY to your external backend .env file.",
+  "Create a reusable FeatureGate evaluation helper using the fetch service below.",
+  "Check the returned boolean inside your application route or feature logic.",
+];
 
 function CodeBlock({ code, label }) {
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      toast.success(`${label} example copied.`);
-    } catch {
-      toast.error("Could not copy the example.");
-    }
-  }
-
   return (
-    <div className="overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
-      <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
-        <span className="text-xs font-medium text-slate-400">{label}</span>
-        <button type="button" onClick={() => void copy()} className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs text-slate-300 hover:bg-slate-800">
-          {copied ? <Check className="h-3.5 w-3.5" /> : <Clipboard className="h-3.5 w-3.5" />}
-          {copied ? "Copied" : "Copy"}
-        </button>
+    <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950">
+      <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2 dark:border-slate-800">
+        <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{label}</span>
+        <CopyButton value={code} label="Copy" successMessage={`${label} copied.`} />
       </div>
-      <pre className="overflow-x-auto p-4 text-[11px] leading-5 text-slate-300"><code>{code}</code></pre>
+      <pre className="overflow-x-auto p-4 text-[11px] leading-5 text-slate-800 dark:text-slate-300">
+        <code>{code}</code>
+      </pre>
     </div>
   );
 }
 
 export default function IntegrationGuide() {
   return (
-    <section className="mt-8 rounded-xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6">
-      <div className="flex items-center gap-2 text-indigo-300"><FileCode2 className="h-4 w-4" /><span className="text-xs font-semibold uppercase tracking-wide">Integration</span></div>
-      <h2 className="mt-2 text-xl font-semibold text-white">Application backend setup</h2>
-      <p className="mt-1 text-sm leading-6 text-slate-400">
-        Send requests from your application's server using the API key for the matching environment. Keep the key in a server-side environment variable—never in browser code, source control, or a URL.
-      </p>
-
-      <div className="mt-5 grid gap-4 lg:grid-cols-2">
-        <CodeBlock label="Evaluate one flag" code={SINGLE_EXAMPLE} />
-        <CodeBlock label="Evaluate multiple flags" code={BULK_EXAMPLE} />
+    <section className="space-y-6 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900/60">
+      <div>
+        <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-300">
+          <FileCode2 className="h-4 w-4" aria-hidden="true" />
+          <span className="text-xs font-semibold uppercase tracking-wide">Integration Guide</span>
+        </div>
+        <h2 className="mt-2 text-xl font-semibold text-slate-900 dark:text-white">
+          Connect an external Node.js backend
+        </h2>
+        <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
+          FeatureGate evaluates flags via server-to-server requests. Creating a flag does not
+          automatically wire or implement the feature inside your application—your backend must
+          call FeatureGate and branch on the returned decision.
+        </p>
       </div>
 
-      <div className="mt-5 grid gap-4 rounded-lg border border-slate-800 bg-slate-950/50 p-4 text-xs leading-5 text-slate-400 sm:grid-cols-2">
-        <div>
-          <p className="font-semibold text-slate-200">Authentication and responses</p>
-          <p className="mt-1">Use <code className="text-indigo-200">Authorization: Bearer &lt;environment-key&gt;</code>. Decisions include a reason; missing flags return false with <code className="text-indigo-200">FLAG_NOT_FOUND</code>.</p>
-          <p className="mt-1">Invalid keys return 401, invalid inputs 400, throttling 429, and infrastructure failures 503/500. Handle every non-2xx as an evaluation failure.</p>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+            Setup checklist
+          </h3>
+          <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-xs leading-5 text-slate-600 dark:text-slate-400">
+            {SETUP_STEPS.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
         </div>
-        <div>
-          <p className="font-semibold text-slate-200">Timeout and fallback</p>
-          <p className="mt-1">Use a short timeout and select a fallback per feature. New or sensitive functionality should generally default off; availability-critical existing behavior may need a different explicit choice.</p>
-          <p className="mt-1">An HTTP timeout or service failure is not the same as a valid disabled decision. The sample's false fallback is illustrative, not a universal policy.</p>
+
+        <div className="space-y-3">
+          <CodeBlock label="Backend .env configuration" code={ENV_EXAMPLE} />
+          <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Keep <code className="font-mono">FEATUREGATE_API_KEY</code> strictly on your backend
+              server. Never embed environment API keys in browser JavaScript or commit them to Git.
+            </span>
+          </div>
         </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <CodeBlock label="Node.js single evaluation" code={SINGLE_EXAMPLE} />
+        <CodeBlock label="Node.js bulk evaluation" code={BULK_EXAMPLE} />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <CodeBlock label="cURL request" code={CURL_EXAMPLE} />
+        <CodeBlock label="PowerShell request" code={POWERSHELL_EXAMPLE} />
       </div>
     </section>
   );

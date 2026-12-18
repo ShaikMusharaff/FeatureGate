@@ -1,48 +1,47 @@
-import { Link, NavLink, useNavigate } from "react-router-dom";
-import { LogOut, ShieldCheck, User as UserIcon } from "lucide-react";
-import { toast } from "sonner";
+import { Moon, ShieldCheck, Sun } from "lucide-react";
+import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
+import { useTheme } from "../context/ThemeContext.jsx";
 
 export default function Navbar() {
-  const { isAuthenticated, user, logout } = useAuth();
-  const navigate = useNavigate();
-
-  async function handleLogout() {
-    try {
-      await logout();
-      toast.success("Signed out");
-      navigate("/login", { replace: true });
-    } catch {
-      toast.error("Unable to end your session. Please try again.");
-    }
-  }
+  const { isAuthenticated } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
 
   return (
-    <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur">
+    <header className="border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-950/85">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-4">
         <Link to="/" className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-400 ring-1 ring-cyan-500/30">
-            <ShieldCheck className="h-5 w-5" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white">
+            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-400">
+            <p className="text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
               FeatureGate
             </p>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Release Management Platform
             </p>
           </div>
         </Link>
 
-        <nav className="flex items-center gap-3 text-sm">
+        <nav className="flex items-center gap-2.5 text-sm">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+            className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+
           <NavLink
             to="/"
             end
             className={({ isActive }) =>
               `rounded-lg px-3 py-1.5 font-medium transition ${
                 isActive
-                  ? "bg-slate-800 text-white"
-                  : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                  ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-900 dark:hover:text-white"
               }`
             }
           >
@@ -50,32 +49,12 @@ export default function Navbar() {
           </NavLink>
 
           {isAuthenticated ? (
-            <>
-              <NavLink
-                to="/projects"
-                className={({ isActive }) =>
-                  `rounded-lg px-3 py-1.5 font-medium transition ${
-                    isActive
-                      ? "bg-slate-800 text-white"
-                      : "text-slate-300 hover:bg-slate-900 hover:text-white"
-                  }`
-                }
-              >
-                Projects
-              </NavLink>
-              <span className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 sm:inline-flex">
-                <UserIcon className="h-3.5 w-3.5 text-cyan-400" />
-                {user?.name}
-              </span>
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Sign Out
-              </button>
-            </>
+            <Link
+              to="/dashboard"
+              className="rounded-lg bg-indigo-600 px-3.5 py-1.5 font-medium text-white transition hover:bg-indigo-500"
+            >
+              Open Dashboard
+            </Link>
           ) : (
             <>
               <NavLink
@@ -83,8 +62,8 @@ export default function Navbar() {
                 className={({ isActive }) =>
                   `rounded-lg px-3 py-1.5 font-medium transition ${
                     isActive
-                      ? "bg-slate-800 text-white"
-                      : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                      ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-900 dark:hover:text-white"
                   }`
                 }
               >
@@ -92,7 +71,7 @@ export default function Navbar() {
               </NavLink>
               <Link
                 to="/register"
-                className="rounded-lg bg-cyan-500 px-3.5 py-1.5 font-medium text-slate-950 transition hover:bg-cyan-400"
+                className="rounded-lg bg-indigo-600 px-3.5 py-1.5 font-medium text-white transition hover:bg-indigo-500"
               >
                 Create Account
               </Link>

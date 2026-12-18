@@ -1,7 +1,7 @@
 import { apiClient } from "../lib/api.js";
 
-export async function fetchFeatureFlags(projectId) {
-  const response = await apiClient.get(`/v1/projects/${projectId}/flags`);
+export async function fetchFeatureFlags(projectId, signal) {
+  const response = await apiClient.get(`/v1/projects/${projectId}/flags`, { signal });
   return response.data.data.flags;
 }
 

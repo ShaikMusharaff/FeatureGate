@@ -3,6 +3,7 @@ import {
   fetchCurrentUser,
   loginDeveloper,
   logoutDeveloper,
+  onUnauthorizedResponse,
   registerDeveloper,
 } from "../lib/api.js";
 
@@ -30,6 +31,10 @@ export function AuthProvider({ children }) {
     setUser(currentUser);
     return currentUser;
   }, []);
+
+  useEffect(() => onUnauthorizedResponse(() => {
+    setUser(null);
+  }), []);
 
   useEffect(() => {
     let active = true;

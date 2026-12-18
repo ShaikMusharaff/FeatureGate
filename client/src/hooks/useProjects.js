@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { fetchProjects } from "../services/projectService.js";
+import { extractApiError } from "../lib/api.js";
+import { fetchDashboardSummary } from "../services/dashboardService.js";
 
 export function useProjects() {
   const [projects, setProjects] = useState([]);
@@ -10,9 +11,10 @@ export function useProjects() {
     setLoading(true);
     setError("");
     try {
-      setProjects(await fetchProjects());
+      const summary = await fetchDashboardSummary();
+      setProjects(summary.projects ?? []);
     } catch (requestError) {
-      setError(requestError?.response?.data?.error?.message || "Unable to load projects.");
+      setError(extractApiError(requestError, "Unable to load projects.").message);
     } finally {
       setLoading(false);
     }

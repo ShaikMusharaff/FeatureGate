@@ -1,6 +1,6 @@
 # FeatureGate
 
-FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the Phase 1 foundation, Phase 2 developer authentication, Phase 3 project/environment management, Phase 4 feature flag configuration management, Phase 5 evaluation/API key management, and Phase 6 management audit history. Advanced targeting and an official SDK remain out of scope for this MVP.
+FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the Phase 1 foundation, Phase 2 developer authentication, Phase 3 project/environment management, Phase 4 feature flag configuration management, Phase 5 evaluation/API key management, Phase 6 management audit history, and Phase 7 completed developer dashboard UI. Advanced targeting and an official SDK remain out of scope for this MVP.
 
 ## Stack
 
@@ -50,6 +50,7 @@ FeatureGate is a dynamic feature-flag and release-management platform built incr
 - `POST /api/v1/auth/login` — Authenticates credentials and establishes the same cookie session. Invalid credentials return a generic `401`.
 - `GET /api/v1/auth/me` — Reads the HttpOnly cookie and returns the safe authenticated developer profile.
 - `POST /api/v1/auth/logout` — Requires the CSRF cookie/header pair, clears the session and CSRF cookies, and responds with `{ "data": { "message": "Logged out successfully" } }`.
+- `GET /api/v1/dashboard/summary` — Returns developer-authenticated workspace summary stats (`totalProjects`, `totalFlags`, `enabledConfigurations`, `activeApiKeys`), owned projects with `flagCount` and environments, and the latest 8 audit log events.
 - `POST /api/v1/projects` — Creates an owned project and its default environments. Example request: `{ "name": "JobNest", "description": "Recruitment platform" }`; responds `201` with `{ "data": { "project": { "_id", "name", "key", "description", "ownerId", "environments" } } }`.
 - `GET /api/v1/projects` — Lists only the signed-in developer’s projects, newest first, with their environments.
 - `GET /api/v1/projects/:projectId` — Returns one owned project and its environments; missing and foreign-owned resources return `404`.
@@ -307,12 +308,27 @@ different from timeout, 429, or service failure. The project details page
 includes the API-key manager, developer evaluation playground, and copyable
 single/bulk integration examples.
 
-The protected dashboard at `/projects` displays projects fetched from the API.
-Open a project at `/projects/:projectId`; its selected environment is retained
-in the `?environment=development` query parameter. The project details page
-shows flag counts, search/status filters, flag CRUD, and environment-specific
-toggle and rollout controls based on API data. Production changes prompt for
-confirmation.
+## Frontend Dashboard Architecture (Phase 7)
+
+The React + Vite frontend (`client/src/`) uses a responsive authenticated shell (`AppLayout` with `Sidebar`, `Header`, `Breadcrumbs`, and a persistent Light/Dark `ThemeContext` storing only `featuregate_theme` in `localStorage`) and dedicated URL routes:
+
+- `/`, `/login`, `/register` — Public status landing page and cookie-authenticated developer sign-in/registration.
+- `/dashboard` — Workspace overview showing `totalProjects`, `totalFlags`, `enabledConfigurations` (environment states enabled, distinct from total flags), `activeApiKeys`, recent projects, and recent audit activity via `GET /api/v1/dashboard/summary`.
+- `/projects` — Searchable project grid with `flagCount`, environments, create/edit/delete dialogs, and settings shortcut.
+- `/projects/:projectId` — Project overview with environment-scoped stats (`?environment=development|staging|production`), quick navigation, and recent project activity.
+- `/projects/:projectId/flags` — Environment-specific feature flag toggles, rollout slider/number inputs with unsaved-change indicator and cancel/save actions, and `ConfirmDialog` safeguards for Production updates.
+- `/projects/:projectId/api-keys` — Environment-scoped API key listing, one-time secret generation dialog, `ConfirmDialog` revocation, and copyable Node.js/cURL/PowerShell integration snippets.
+- `/projects/:projectId/playground` — Authenticated developer evaluation playground showing decision, reason, deterministic bucket (`0–99`), and eligibility explanation.
+- `/projects/:projectId/audit-logs` — Read-only project audit history with environment, action, resource, date filters, resource-specific `View history` links, and bounded pagination.
+- `/projects/:projectId/settings` — Project metadata editor, immutable key reference, default environment overview, and Danger Zone deletion requiring exact project key confirmation.
+
+### Recommended Screenshots for Submission
+
+1. Workspace Overview (`/dashboard`) showing live summary cards and recent activity.
+2. Feature Flags (`/projects/:projectId/flags?environment=production`) showing rollout controls and Production confirmation dialog.
+3. API Keys & Integration Guide (`/projects/:projectId/api-keys`) showing prefix-only table and one-time generation modal.
+4. Evaluation Playground (`/projects/:projectId/playground`) showing deterministic bucket calculation.
+5. Audit History (`/projects/:projectId/audit-logs`) showing before/after diffs and filters.
 
 ## Verification Commands
 
@@ -320,6 +336,13 @@ confirmation.
 
   ```powershell
   cd C:\Users\smush\OneDrive\Documents\FeatureGate\server
+  npm.cmd test
+  ```
+
+- Frontend tests (Vitest + React Testing Library):
+
+  ```powershell
+  cd C:\Users\smush\OneDrive\Documents\FeatureGate\client
   npm.cmd test
   ```
 

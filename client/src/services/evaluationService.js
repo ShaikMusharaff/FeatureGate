@@ -1,8 +1,9 @@
 import { apiClient } from "../lib/api.js";
 
-export async function fetchEnvironmentApiKeys(projectId, environmentId) {
+export async function fetchEnvironmentApiKeys(projectId, environmentId, signal) {
   const response = await apiClient.get(
     `/v1/projects/${projectId}/environments/${environmentId}/api-keys`,
+    { signal },
   );
   return response.data.data.apiKeys;
 }

@@ -12,6 +12,13 @@ export const apiClient = axios.create({
   },
 });
 
+const unauthorizedListeners = new Set();
+
+export function onUnauthorizedResponse(listener) {
+  unauthorizedListeners.add(listener);
+  return () => unauthorizedListeners.delete(listener);
+}
+
 apiClient.interceptors.request.use((requestConfig) => {
   const method = requestConfig.method?.toLowerCase();
   const csrfToken = document.cookie
@@ -27,23 +34,51 @@ apiClient.interceptors.request.use((requestConfig) => {
   return requestConfig;
 });
 
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const url = error?.config?.url || "";
+    const isAuthProbe =
+      url.includes("/v1/auth/me") ||
+      url.includes("/v1/auth/login") ||
+      url.includes("/v1/auth/register");
+
+    if (status === 401 && !isAuthProbe) {
+      for (const listener of unauthorizedListeners) {
+        listener();
+      }
+    }
+    return Promise.reject(error);
+  },
+);
+
 /**
  * Extract a user-facing error message and field details from an Axios error.
  */
 export function extractApiError(error, fallback = "Something went wrong") {
+  const status = error?.response?.status ?? null;
   const payload = error?.response?.data?.error;
   if (payload?.message) {
     return {
       message: payload.message,
       details: Array.isArray(payload.details) ? payload.details : [],
-      status: error.response?.status ?? null,
+      status,
+    };
+  }
+
+  if (!error?.response && error?.code === "ERR_NETWORK") {
+    return {
+      message: "Cannot connect to the FeatureGate server. Check that the API is running.",
+      details: [],
+      status: null,
     };
   }
 
   return {
     message: error?.message || fallback,
     details: [],
-    status: error?.response?.status ?? null,
+    status,
   };
 }
 
