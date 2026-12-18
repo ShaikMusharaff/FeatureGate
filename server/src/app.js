@@ -8,6 +8,7 @@ import authRoutes from "./routes/authRoutes.js";
 import projectRoutes from "./routes/projectRoutes.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import healthRoutes from "./routes/healthRoutes.js";
+import evaluationRoutes from "./routes/evaluationRoutes.js";
 
 const app = express();
 
@@ -32,10 +33,14 @@ app.use("/api", rateLimit({
   limit: 300,
   standardHeaders: "draft-7",
   legacyHeaders: false,
+  skip(req) {
+    return req.path === "/v1/evaluate" || req.path.startsWith("/v1/evaluate/");
+  },
 }));
 
 app.use("/api/health", healthRoutes);
 app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/evaluate", evaluationRoutes);
 app.use("/api/v1/projects", projectRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);

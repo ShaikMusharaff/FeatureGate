@@ -9,6 +9,8 @@ const envSchema = z.object({
   CLIENT_ORIGINS: z.string().optional(),
   JWT_SECRET: z.string().min(32, "must be at least 32 characters"),
   JWT_EXPIRES_IN: z.string().min(1).default("1d"),
+  EVALUATION_RATE_LIMIT: z.coerce.number().int().min(1).default(600),
+  EVALUATION_AUTH_FAILURE_LIMIT: z.coerce.number().int().min(1).default(30),
 });
 
 const parsed = envSchema.safeParse(process.env);

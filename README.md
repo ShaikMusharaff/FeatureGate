@@ -1,6 +1,6 @@
 # FeatureGate
 
-FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the Phase 1 foundation, Phase 2 developer authentication, Phase 3 project/environment management, and Phase 4 feature flag configuration management. Deterministic user evaluation and external SDK/API integration remain future work.
+FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the Phase 1 foundation, Phase 2 developer authentication, Phase 3 project/environment management, Phase 4 feature flag configuration management, and Phase 5 evaluation/API key management. Advanced targeting, audit logging, and an official SDK remain future work.
 
 ## Stack
 
@@ -62,6 +62,12 @@ FeatureGate is a dynamic feature-flag and release-management platform built incr
 - `PATCH /api/v1/projects/:projectId/flags/:flagId` — Updates only `name` and/or `description`; flag key and configurations are immutable through this endpoint.
 - `DELETE /api/v1/projects/:projectId/flags/:flagId` — Deletes the flag and all its environment configurations; returns `204`.
 - `PATCH /api/v1/projects/:projectId/flags/:flagId/environments/:environmentId` — Updates only the selected environment’s `enabled` and/or `rolloutPercentage` fields. Example: `{ "enabled": true, "rolloutPercentage": 25 }`; partial updates are supported.
+- `POST /api/v1/projects/:projectId/environments/:environmentId/api-keys` — Generates an environment-specific key. Example request: `{ "name": "JobNest backend" }`. The `data.apiKey.apiKey` secret is returned once and the response is `Cache-Control: no-store`.
+- `GET /api/v1/projects/:projectId/environments/:environmentId/api-keys` — Lists key metadata only (ID, name, display prefix, environment, dates, status); never returns plaintext or hashes.
+- `DELETE /api/v1/projects/:projectId/environments/:environmentId/api-keys/:keyId` — Revokes an environment key idempotently; preserves its metadata.
+- `POST /api/v1/evaluate` — External server-to-server single evaluation. Requires `Authorization: Bearer <environment-api-key>` and `{ "flagKey": "ai_chatbot", "userId": "external-user-123" }`. Returns `success` and `data` with the flag key, boolean decision, and reason.
+- `POST /api/v1/evaluate/bulk` — Evaluates 1–50 unique keys in one project-scoped database query. Request: `{ "userId": "external-user-123", "flagKeys": ["ai_chatbot", "resume_analyzer"] }`. Response: `{ "success": true, "data": { "flags": { "ai_chatbot": true }, "reasons": { "ai_chatbot": "FULL_ROLLOUT" } } }`; each requested key, including missing keys, has a decision.
+- `POST /api/v1/projects/:projectId/environments/:environmentId/evaluate` — Developer evaluation playground endpoint. Requires developer JWT cookie, trusted Origin, CSRF token, and `{ "flagKey": "ai_chatbot", "userId": "external-user-123" }`; returns the decision, reason, bucket when partial rollout applies, and selected configuration values.
 
 The JWT is never returned in JSON or stored by the frontend. It is an HttpOnly,
 `SameSite=Lax`, path `/` cookie; it is marked `Secure` in production and expires
@@ -119,6 +125,121 @@ Project reads and flag/environment writes constrain resources by their parent
 project and authenticated owner. Inaccessible projects or flags return `404`.
 Flag listing is currently unpaginated and intended for the assessment MVP;
 pagination may be needed as projects grow.
+
+## Application API Keys and Evaluation
+
+Developer management and external application evaluation use separate
+credentials:
+
+- The FeatureGate dashboard uses the Phase 2 HttpOnly JWT cookie. Project,
+  flag, key-management, and playground routes remain developer-authenticated;
+  state-changing browser requests retain trusted-Origin and CSRF checks.
+- An external application's **backend only** uses a Bearer API key. It can
+  evaluate flags only for the key's associated project and environment. API
+  keys cannot access management endpoints. Evaluation routes have no cookie
+  authentication or CSRF middleware; they require the explicit Bearer key.
+  CORS is a browser policy, not authentication, and server-to-server requests
+  normally do not send an Origin header.
+
+Key generation uses Node's `crypto.randomBytes(32)`, giving 256 bits of
+cryptographically secure random entropy. The displayed format is
+`fg_live_<64 lowercase hex characters>`. FeatureGate hashes the **complete**
+secret with SHA-256 and stores only that hash, a short display prefix,
+project/environment references, creator and lifecycle metadata. The complete
+plaintext is returned once at creation with `Cache-Control: no-store`; it is
+not available in list responses or stored in browser storage. SHA-256 is
+suitable for lookup because random 256-bit secrets cannot feasibly be guessed;
+human-chosen passwords have low entropy and therefore use a deliberately slow
+password hash (bcrypt) instead. Revocation sets `revokedAt`; revoked keys stay
+visible as metadata but fail subsequent authentication. An evaluation request
+already authenticated while revocation commits may complete.
+
+Project deletion and API key creation both write a mutation version on the
+parent project in their MongoDB transactions. This serializes those competing
+operations; project deletion then removes API keys, flags, environments, and
+the project atomically. Transactions require a replica set or sharded cluster.
+
+### Deterministic bucketing
+
+For a partial rollout, the evaluator serializes the tuple
+`[projectId, immutableFlagKey, externalUserId]` as JSON, hashes its UTF-8 bytes
+with SHA-256, reads the first unsigned 32-bit big-endian value, then takes
+modulo 100. The stable bucket is an integer from 0 to 99; rollout percentage is
+not included in the hash. Eligibility is `bucket < rolloutPercentage`.
+Therefore the same project/flag/user gets the same bucket regardless of
+rollout changes, and increasing a threshold can only add buckets to the
+eligible set—never remove previously eligible users. Project and flag identity
+are part of the tuple, which scopes assignments. The same bucket is used in
+every environment; each environment's enabled and percentage configuration
+decides independently whether it applies.
+
+With 25% rollout, buckets 0–24 are eligible: this is approximately 25% of a
+large user population, not exactly 25% of every small group. The 32-bit modulo
+has a negligible mathematical distribution skew, and SHA-256 does not promise
+perfectly uniform assignment for any finite sample. Bucket calculation takes
+O(L) time and O(L) temporary space in the serialized input length L (bounded
+by validated identifiers), independent of the number of users. This is
+algorithmic complexity, not a claim of cryptographic constant-time execution.
+Database lookup is separate: single evaluation uses indexed project/key
+lookup, while bulk evaluation fetches requested flags with one
+project-scoped `$in` query and then evaluates them in memory. FeatureGate does
+not persist per-user decisions.
+
+Evaluation precedence is: missing flag, missing environment configuration,
+disabled flag, zero rollout, full rollout, then deterministic partial rollout.
+Evaluation results use reasons such as `FLAG_NOT_FOUND`, `FLAG_DISABLED`,
+`ZERO_ROLLOUT`, `FULL_ROLLOUT`, `INCLUDED_IN_ROLLOUT`, and
+`EXCLUDED_FROM_ROLLOUT`. Missing flags are valid `200` decisions with
+`enabled: false`; database errors are reported as failures (503/500), not
+silently treated as disabled. Evaluation responses set `Cache-Control:
+no-store`.
+
+The evaluation routes use a configurable in-memory IP failure limiter
+(`EVALUATION_AUTH_FAILURE_LIMIT`, default 30 per 15 minutes) and a per-key
+limit (`EVALUATION_RATE_LIMIT`, default 600 per 15 minutes). The shared API
+limiter is skipped for evaluation routes. These counters are process-local;
+multiple server instances do not share limits. Evaluation depends on MongoDB
+availability for each request and there is no distributed cache, streaming
+update channel, advanced targeting, or official SDK.
+
+### External application example
+
+Generate a key for each environment and store it only in the external
+application backend's secret environment, for example
+`FEATUREGATE_API_KEY`. Never embed it in browser JavaScript or commit it.
+
+```javascript
+async function isFeatureEnabled(flagKey, userId, fallback = false) {
+  try {
+    const response = await fetch(
+      `${process.env.FEATUREGATE_URL}/api/v1/evaluate`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${process.env.FEATUREGATE_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ flagKey, userId: String(userId) }),
+        signal: AbortSignal.timeout(2000),
+      },
+    );
+    if (!response.ok) return fallback;
+    const result = await response.json();
+    return typeof result.data?.enabled === "boolean"
+      ? result.data.enabled
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+```
+
+Choose fallback behavior for each feature: newly introduced or sensitive
+functionality should generally default off, while existing availability-critical
+behavior may need a different explicit fallback. A valid disabled result is
+different from timeout, 429, or service failure. The project details page
+includes the API-key manager, developer evaluation playground, and copyable
+single/bulk integration examples.
 
 The protected dashboard at `/projects` displays projects fetched from the API.
 Open a project at `/projects/:projectId`; its selected environment is retained

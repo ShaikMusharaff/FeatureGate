@@ -4,6 +4,7 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../app.js";
 import { config } from "../config/env.js";
+import ApiKey from "../models/ApiKey.js";
 import Environment from "../models/Environment.js";
 import FeatureFlag from "../models/FeatureFlag.js";
 import Project from "../models/Project.js";
@@ -229,6 +230,7 @@ beforeEach(() => {
     }
     return { deletedCount: 0 };
   });
+  vi.spyOn(ApiKey, "deleteMany").mockResolvedValue({ deletedCount: 0 });
   vi.spyOn(Environment, "deleteMany").mockImplementation(async (filter) => {
     for (let index = environments.length - 1; index >= 0; index -= 1) {
       if (environments[index].projectId.toString() === String(filter.projectId)) {
@@ -409,6 +411,10 @@ describe("feature flag API", () => {
     expect(environments.every((environment) => environment.projectId.toString() !== projectId)).toBe(true);
     expect(session.withTransaction).toHaveBeenCalledOnce();
     expect(FeatureFlag.deleteMany).toHaveBeenCalledWith(
+      { projectId },
+      expect.objectContaining({ session }),
+    );
+    expect(ApiKey.deleteMany).toHaveBeenCalledWith(
       { projectId },
       expect.objectContaining({ session }),
     );

@@ -4,6 +4,7 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../app.js";
 import { config } from "../config/env.js";
+import ApiKey from "../models/ApiKey.js";
 import Environment from "../models/Environment.js";
 import FeatureFlag from "../models/FeatureFlag.js";
 import Project from "../models/Project.js";
@@ -169,6 +170,7 @@ beforeEach(() => {
     return { deletedCount: before - environments.length };
   });
   vi.spyOn(FeatureFlag, "deleteMany").mockResolvedValue({ deletedCount: 0 });
+  vi.spyOn(ApiKey, "deleteMany").mockResolvedValue({ deletedCount: 0 });
 });
 
 afterEach(() => {

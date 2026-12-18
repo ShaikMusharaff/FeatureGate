@@ -4,6 +4,9 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import ProjectDialog from "../components/projects/ProjectDialog.jsx";
 import EnvironmentSelector from "../components/projects/EnvironmentSelector.jsx";
 import FeatureFlagDashboard from "../components/flags/FeatureFlagDashboard.jsx";
+import ApiKeysPanel from "../components/evaluation/ApiKeysPanel.jsx";
+import EvaluationPlayground from "../components/evaluation/EvaluationPlayground.jsx";
+import IntegrationGuide from "../components/evaluation/IntegrationGuide.jsx";
 import { extractApiError } from "../lib/api.js";
 import { fetchProject } from "../services/projectService.js";
 
@@ -124,7 +127,14 @@ export default function ProjectDetailsPage() {
         </aside>
       </div>
 
-      {selected && <FeatureFlagDashboard projectId={projectId} environment={selected} />}
+      {selected && (
+        <>
+          <FeatureFlagDashboard projectId={projectId} environment={selected} />
+          <ApiKeysPanel key={selected._id} projectId={projectId} environment={selected} />
+          <EvaluationPlayground key={selected._id} projectId={projectId} environment={selected} />
+          <IntegrationGuide />
+        </>
+      )}
 
       {dialog && (
         <ProjectDialog

@@ -34,6 +34,11 @@ const projectSchema = new mongoose.Schema(
       default: 0,
       select: false,
     },
+    apiKeyMutationVersion: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
   },
   { timestamps: true },
 );

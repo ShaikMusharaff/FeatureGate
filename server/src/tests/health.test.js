@@ -101,7 +101,7 @@ describe("unknown routes and error handling", () => {
     expect(status).toHaveBeenCalledWith(500);
     expect(json).toHaveBeenCalledWith({
       error: {
-        message: "Unexpected failure",
+        message: "Internal server error",
       },
     });
   });

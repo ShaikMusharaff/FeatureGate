@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Environment from "../models/Environment.js";
 import FeatureFlag from "../models/FeatureFlag.js";
+import ApiKey from "../models/ApiKey.js";
 import Project from "../models/Project.js";
 
 const DEFAULT_ENVIRONMENTS = [
@@ -165,6 +166,7 @@ export async function deleteOwnedProject(ownerId, projectId) {
     );
     if (!project) return false;
 
+    await ApiKey.deleteMany({ projectId }, { session });
     await FeatureFlag.deleteMany({ projectId }, { session });
     await Environment.deleteMany({ projectId }, { session });
     return true;
