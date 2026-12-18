@@ -4,7 +4,6 @@
 
 > Built for the **Frigga Cloud Labs Software Developer Intern** technical assessment. Both FeatureGate and its local reference integration (**JobNest**) run locally on separate databases and REST APIs.
 
-- **Demo Video**: `[TBD — Add recorded 3–5 minute walkthrough link]` *(Script ready in [DEMO_SCRIPT.md](DEMO_SCRIPT.md))*
 - **API Reference**: [API.md](API.md)
 - **Testing & Verification**: [TESTING.md](TESTING.md)
 - **AI-Assisted Development Log**: [CODE0_USAGE.md](CODE0_USAGE.md)
@@ -41,7 +40,49 @@ FeatureGate separates shipping code from enabling it for users:
 
 ## Screenshots
 
-Screenshots have **not yet been captured or committed** (no placeholder image files are linked). Capture instructions, exact required filenames (`01-login.png` through `10-jobnest-disabled.png`), and secret-redaction rules are documented in [screenshots/README.md](screenshots/README.md).
+### Developer Authentication and Dashboard
+
+![FeatureGate Developer Login](screenshots/01-login.png.png)
+*Developer sign-in screen using cookie-backed session authentication and dark-mode dashboard layout.*
+
+![FeatureGate Workspace Overview](screenshots/02-dashboard.png.png)
+*Authenticated workspace overview displaying total projects, feature flags, enabled environment configurations, active API keys, and the `JobNest` project card.*
+
+### Project and Environment Management
+
+![FeatureGate Project Overview](screenshots/03-project-overview.png.png)
+*`JobNest` project overview scoped to an active environment (`Development`, `Staging`, or `Production`) with copyable immutable project key (`jobnest`) and recent activity.*
+
+### Feature Flag Configuration and Percentage Rollouts
+
+![FeatureGate Feature Flags Disabled](screenshots/04-feature-flags.png.png)
+*Environment-specific feature flag list showing `Job Recommendations (job_recommendations)` disabled at `0%` in Development with search and status filtering.*
+
+![FeatureGate Percentage Rollout Configuration](screenshots/05-rollout-config.png.png)
+*Rollout configuration enabled at `50%` using the percentage slider and explicit `Save rollout` control.*
+
+### Environment-Specific API Key Management
+
+![FeatureGate API Keys and Integration Guide](screenshots/06-api-keys.png.png)
+*Environment-scoped API keys view alongside the server-side integration checklist and safe `.env` placeholder template (`YOUR_API_KEY`).*
+
+### Evaluation Playground
+
+![FeatureGate Evaluation Playground](screenshots/07-playground.png.png)
+*Developer Evaluation Playground configured for `job_recommendations` alongside deterministic SHA-256 `0–99` bucketing behavior notes.*
+
+### Transactional Audit History
+
+![FeatureGate Audit Logs](screenshots/08-audit-logs.png.png)
+*Read-only, append-only Audit Logs displaying filter controls and chronological before/after diffs (`63% -> 50%`, `0% -> 63%`, `Disabled -> Enabled`).*
+
+### JobNest Recommendations Enabled and Disabled
+
+![JobNest Partial 50% Rollout Comparison](screenshots/09-jobnest-enabled.png.png)
+*Live `Production` `50%` rollout split across two logged-in JobNest students: one student is excluded (ordinary job browsing shown), while `user1` is deterministically included and sees personalized recommendations.*
+
+![JobNest Flag Disabled](screenshots/10-jobnest-disabled.png.png)
+*Toggling `job_recommendations` off in FeatureGate (preserving the saved `50%` threshold while disabled) while JobNest hides personalized recommendations and keeps normal job browsing operational.*
 
 ---
 
@@ -95,7 +136,8 @@ sequenceDiagram
         JN->>FG: Verify via requireFeature("job_recommendations")
         FG-->>JN: enabled: true
         JN->>ML: Run personalized job matching
-        ML-->>FE: Ranked recommendations
+        ML-->>JN: Ranked job recommendations
+        JN-->>FE: 200 Personalized recommendations
     else Flag disabled
         FE->>FE: Hide recommendations (/jobs and /browse remain available)
         Note over JN: Direct API requests receive 403 FEATURE_DISABLED before ML runs
@@ -109,7 +151,7 @@ erDiagram
     User ||--o{ Project : "owns (ownerId)"
     User ||--o{ ApiKey : "createdBy"
     User ||--o{ AuditLog : "actorId"
-    Project ||--|| Environment : "3 fixed envs (projectId)"
+    Project ||--|{ Environment : "3 fixed envs (projectId)"
     Project ||--o{ FeatureFlag : "contains (projectId)"
     Project ||--o{ ApiKey : "scopes (projectId)"
     Project ||--o{ AuditLog : "scopes (projectId)"
@@ -201,7 +243,8 @@ FeatureGate/
 ├── examples/
 │   └── evaluate-flag.mjs  # Standalone Node.js client demo
 ├── screenshots/
-│   └── README.md          # Capture checklist & redaction rules
+│   ├── 01-login.png.png ... 10-jobnest-disabled.png.png
+│   └── README.md          # Screenshot inventory & redaction rules
 ├── server/
 │   ├── .env.example
 │   ├── package.json
@@ -232,7 +275,6 @@ FeatureGate/
 │       └── tests/         # Vitest + RTL client suite
 ├── API.md
 ├── CODE0_USAGE.md
-├── DEMO_SCRIPT.md
 ├── TESTING.md
 └── README.md
 ```
@@ -257,32 +299,33 @@ npm.cmd install
 
 cd ..\client
 npm.cmd install
+
+cd ..
 ```
 
 ### 2. Configure Environment Variables
 
-Copy the templates (`never commit real .env files`):
+Copy the templates from the repository root (never commit real `.env` files):
 
 ```powershell
-# From repository root:
 Copy-Item server\.env.example server\.env
 Copy-Item client\.env.example client\.env
 ```
 
-**Backend (`server/.env`, see [server/.env.example](server/.env.example))**:
+**Backend (`server/.env`, template: `server/.env.example`)**:
 
 | Variable | Purpose | Required | Example |
 | --- | --- | --- | --- |
 | `NODE_ENV` | `development`, `test`, or `production` | Optional (`development`) | `development` |
 | `PORT` | Express API port | Optional (`5000`) | `5000` |
-| `MONGODB_URI` | MongoDB replica set / Atlas URI | Required (fallback local) | `mongodb://127.0.0.1:27017/featuregate` |
+| `MONGODB_URI` | MongoDB replica set / Atlas URI | Required (fallback local) | `mongodb://127.0.0.1:27017/featuregate?replicaSet=rs0` |
 | `JWT_SECRET` | HS256 signing secret (min `32` chars) | **Required** | `replace_with_secure_random_secret_32_chars` |
 | `JWT_EXPIRES_IN` | Token and cookie lifetime | Optional (`1d`) | `1d` |
 | `CLIENT_URL` | Allowlisted frontend origin (or comma-separated `CLIENT_ORIGINS`) | Optional (`http://localhost:5173`) | `http://localhost:5173` |
 | `EVALUATION_RATE_LIMIT` | Requests / 15 min per valid API key | Optional (`600`) | `600` |
 | `EVALUATION_AUTH_FAILURE_LIMIT` | Invalid-key `401` attempts / 15 min per IP | Optional (`30`) | `30` |
 
-**Frontend (`client/.env`, see [client/.env.example](client/.env.example))**:
+**Frontend (`client/.env`, template: `client/.env.example`)**:
 
 | Variable | Purpose | Required | Example |
 | --- | --- | --- | --- |
@@ -290,11 +333,15 @@ Copy-Item client\.env.example client\.env
 
 ### 3. Start Servers & Verify Health
 
+Run each command from the repository root (`FeatureGate`) in a separate terminal:
+
 ```powershell
 # Terminal 1 — Backend (http://localhost:5000)
 cd server
 npm.cmd run dev
+```
 
+```powershell
 # Terminal 2 — Frontend (http://localhost:5173)
 cd client
 npm.cmd run dev
@@ -330,14 +377,18 @@ Full request schemas, status codes, and constraints live in **[API.md](API.md)**
 
 Every requested key—including disabled or missing flags—receives an explicit decision and reason (`Cache-Control: no-store`):
 
+Request (`POST /api/v1/evaluate/bulk`):
+
 ```json
-// POST /api/v1/evaluate/bulk
 {
   "userId": "student_user_a",
   "flagKeys": ["job_recommendations", "nonexistent_flag"]
 }
+```
 
-// 200 OK
+Response (`200 OK`):
+
+```json
 {
   "success": true,
   "data": {
@@ -376,12 +427,12 @@ Implemented in [bucketing.js](server/src/utils/bucketing.js) and [evaluationServ
    const enabled = bucket < configuration.rolloutPercentage;
    ```
 3. **Engineering Properties & Complexity**:
-   - **Stable & Monotonic**: Because `bucket` depends strictly on `(projectId, flagKey, userId)` and never on `rolloutPercentage`, raising rollout from `25% -> 50% -> 75% -> 100%` never drops previously included users. Unlike `Math.random()`, repeated requests always yield identical decisions.
+   - **Stable & Monotonic**: Because `bucket` depends strictly on `(projectId, flagKey, userId)` and never on `rolloutPercentage`, evaluation results remain stable across repeated requests whenever those identifiers and the environment's `{ enabled, rolloutPercentage }` configuration remain unchanged. Raising rollout from `25% -> 50% -> 75% -> 100%` never drops previously included users, unlike `Math.random()`.
    - **Environment & Project Isolation**: Evaluating the same `userId` in `Development` vs `Production` uses separate `environmentId` subdocuments, and `projectId` scopes the hash per project.
    - **Complexity**:
-     - Single evaluation: `O(1)` time (`1` indexed `{ projectId, key }` lookup + `1` fixed-size SHA-256 digest) and `O(1)` memory.
-     - Bulk evaluation (`k` flags, `1 <= k <= 50`): `1` batched `$in` MongoDB query + `O(k)` time/space in memory (eliminates N+1 queries).
-     - Storage: `O(1)` database configuration per flag regardless of user count `N` (no per-user assignment table required).
+     - **Single evaluation**: `O(1)` CPU time and `O(1)` memory for deterministic SHA-256 hashing and comparison, paired with `1` indexed `{ projectId, key }` MongoDB lookup (`O(log F)` B-tree lookup for `F` flags in a project).
+     - **Bulk evaluation (`k` flags, `1 <= k <= 50`)**: `1` batched `$in` indexed query (`O(k log F)` DB lookup + `O(k)` time/space in memory), avoiding `k` separate database round-trips (no N+1 queries).
+     - **Storage**: `O(E)` subdocuments per flag (`E = 3` fixed environments) — constant `O(1)` storage overhead with respect to user count `N` (zero per-user assignment tables).
    - **Population Note**: Small samples (e.g., 10 users at `50%`) vary around `50%` stochastically rather than yielding an exact `5/10` split. For example, at `50%`, `user_1` hashing to bucket `18` gets `true` (`INCLUDED_IN_ROLLOUT`), while `user_2` hashing to bucket `73` gets `false` (`EXCLUDED_FROM_ROLLOUT`).
 
 ---

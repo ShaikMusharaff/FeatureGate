@@ -141,4 +141,10 @@ During manual testing, direct evaluation of an authenticated student account (`<
 
 ## 8. Testing Screenshots
 
-`screenshots/` currently contains only `screenshots/README.md` (no PNG screenshot files have been captured yet). Screenshot links will be added only after actual redacted application screenshots are saved under `screenshots/`.
+UI verification screenshots have been captured and embedded in `README.md` under `screenshots/`:
+- [screenshots/07-playground.png.png](screenshots/07-playground.png.png) — Developer Evaluation Playground (`job_recommendations`).
+- [screenshots/08-audit-logs.png.png](screenshots/08-audit-logs.png.png) — Transactional Audit Logs before/after diffs.
+- [screenshots/09-jobnest-enabled.png.png](screenshots/09-jobnest-enabled.png.png) — Live JobNest `50%` Production rollout comparison (included vs. excluded student).
+- [screenshots/10-jobnest-disabled.png.png](screenshots/10-jobnest-disabled.png.png) — JobNest with `job_recommendations` toggled off (`Browse Jobs` intact).
+
+*(Automated Vitest/Node test runs in Section 2 were verified directly in terminal output; no separate terminal screenshot PNGs are stored in `screenshots/`.)*
