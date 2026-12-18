@@ -1,391 +1,482 @@
 # FeatureGate
 
-FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository includes the Phase 1 foundation, Phase 2 developer authentication, Phase 3 project/environment management, Phase 4 feature flag configuration management, Phase 5 deterministic evaluation and API key management, Phase 6 management audit history, Phase 7 developer dashboard UI, Phase 8 JobNest recommendation integration, and Phase 9 security/reliability hardening and comprehensive testing (see [TESTING.md](TESTING.md)). Advanced per-user targeting rules and an official published SDK remain out of scope for this assessment.
+**FeatureGate** is a MERN-based dynamic feature flag and release management platform that decouples **code deployment** from **feature release**. Teams integrate a feature key once and remotely manage availability across isolated environments using kill switches, deterministic percentage rollouts, environment-scoped API keys, and transactional audit logs.
 
-## Stack
+> Built for the **Frigga Cloud Labs Software Developer Intern** technical assessment. Both FeatureGate and its local reference integration (**JobNest**) run locally on separate databases and REST APIs.
 
-- **Backend**: Node.js (ES modules), Express 5, MongoDB & Mongoose, Zod, Helmet, CORS, `express-rate-limit`, `bcryptjs`, `jsonwebtoken`, `dotenv`
-- **Frontend**: React 19, Vite 6, Tailwind CSS 4, React Router 7, Axios, Lucide React, Sonner
-- **Testing**: Vitest & Supertest
+- **Demo Video**: `[TBD — Add recorded 3–5 minute walkthrough link]` *(Script ready in [DEMO_SCRIPT.md](DEMO_SCRIPT.md))*
+- **API Reference**: [API.md](API.md)
+- **Testing & Verification**: [TESTING.md](TESTING.md)
+- **AI-Assisted Development Log**: [CODE0_USAGE.md](CODE0_USAGE.md)
 
-## Prerequisites
+---
 
-- Node.js 20 or later
-- A MongoDB connection string (local MongoDB or MongoDB Atlas)
+## Problem Statement & Proposed Solution
 
-## Setup
+### The Problem
+In traditional release workflows, developers implement a feature, deploy the application, and expose it to all users immediately. If a feature introduces bugs, latency, or unexpected load, disabling it often requires another code change and full redeployment.
 
-1. Create environment files from the examples (never commit actual `.env` files):
-   - Copy `server/.env.example` to `server/.env`, set `MONGODB_URI`, and replace `JWT_SECRET` with a unique random secret of at least 32 characters.
-   - Copy `client/.env.example` to `client/.env` (default `VITE_API_URL=http://localhost:5000/api`).
+### The Solution
+FeatureGate separates shipping code from enabling it for users:
+- **Emergency Kill Switches**: Disable a feature remotely in an environment without rebuilding, restarting, or redeploying the external application.
+- **Deterministic Gradual Rollouts**: Release features incrementally (`0–100%`) while keeping user assignments stable across requests without per-user database tables.
+- **Environment Isolation**: Configure `Development`, `Staging`, and `Production` independently, each authenticated by its own server-side API key.
+- **Change Accountability**: Capture before/after snapshots and actor metadata atomically alongside every management change.
 
-2. Install dependencies (on Windows PowerShell, use `npm.cmd` if `npm.ps1` is blocked by execution policy):
+*(FeatureGate returns remote evaluation decisions over REST; it does not automatically deploy applications or wire unintegrated features into external codebases.)*
 
-   ```powershell
-   cd C:\Users\smush\OneDrive\Documents\FeatureGate\server
-   npm.cmd install
+---
 
-   cd C:\Users\smush\OneDrive\Documents\FeatureGate\client
-   npm.cmd install
-   ```
+## Key Features
 
-3. Start the backend API (`http://localhost:5000`):
+- **Developer Accounts & Cookie Sessions**: Registration, login, and logout backed by `bcryptjs` (`12` rounds), `HS256` JWT `HttpOnly`/`SameSite=Lax` cookies, allowlisted CORS/Origin enforcement, and double-submit `X-CSRF-Token` validation.
+- **Owner-Scoped Projects & Environments**: Immutable per-owner project keys and automatic transactional creation of `Development`, `Staging`, and `Production`.
+- **Environment-Specific Feature Flags**: Immutable snake_case keys initialized safely (`enabled: false`, `0%`), with atomic subdocument updates via MongoDB `arrayFilters` and Production change confirmations.
+- **Deterministic Evaluation & Playground**: SHA-256 `(projectId, flagKey, userId)` `0–99` bucketing, single (`POST /api/v1/evaluate`) and single-query bulk (`POST /api/v1/evaluate/bulk`) endpoints, plus an interactive developer Playground.
+- **Scoped API Keys**: `256`-bit `fg_live_...` tokens hashed with SHA-256 before persistence, shown once on creation, and idempotently revocable.
+- **Transactional Audit History**: Append-only change log capturing 8 management actions inside the same MongoDB transaction as the underlying mutation, with filterable pagination and diffs.
+- **Reference Integration (`JobNest`)**: Remote control of JobNest's `job_recommendations` system using one **Production** API key, authenticated student MongoDB IDs, bounded timeouts, and fail-open fallback.
 
-   ```powershell
-   cd C:\Users\smush\OneDrive\Documents\FeatureGate\server
-   npm.cmd run dev
-   ```
+---
 
-4. Start the frontend client (`http://localhost:5173`) in a separate terminal:
+## Screenshots
 
-   ```powershell
-   cd C:\Users\smush\OneDrive\Documents\FeatureGate\client
-   npm.cmd run dev
-   ```
+Screenshots have **not yet been captured or committed** (no placeholder image files are linked). Capture instructions, exact required filenames (`01-login.png` through `10-jobnest-disabled.png`), and secret-redaction rules are documented in [screenshots/README.md](screenshots/README.md).
 
-## Health & Authentication Endpoints
+---
 
-- `GET /api/health` — Returns service and MongoDB readiness.
-- `POST /api/v1/auth/register` — Validates and creates a developer, hashes their password with bcrypt, and establishes the cookie session. Responds `201` with `{ "data": { "user": { "id", "name", "email", "createdAt" } } }`.
-- `POST /api/v1/auth/login` — Authenticates credentials and establishes the same cookie session. Invalid credentials return a generic `401`.
-- `GET /api/v1/auth/me` — Reads the HttpOnly cookie and returns the safe authenticated developer profile.
-- `POST /api/v1/auth/logout` — Requires the CSRF cookie/header pair, clears the session and CSRF cookies, and responds with `{ "data": { "message": "Logged out successfully" } }`.
-- `GET /api/v1/dashboard/summary` — Returns developer-authenticated workspace summary stats (`totalProjects`, `totalFlags`, `enabledConfigurations`, `activeApiKeys`), owned projects with `flagCount` and environments, and the latest 8 audit log events.
-- `POST /api/v1/projects` — Creates an owned project and its default environments. Example request: `{ "name": "JobNest", "description": "Recruitment platform" }`; responds `201` with `{ "data": { "project": { "_id", "name", "key", "description", "ownerId", "environments" } } }`.
-- `GET /api/v1/projects` — Lists only the signed-in developer’s projects, newest first, with their environments.
-- `GET /api/v1/projects/:projectId` — Returns one owned project and its environments; missing and foreign-owned resources return `404`.
-- `PATCH /api/v1/projects/:projectId` — Updates only `name` and/or `description`; rejects unknown fields and empty updates. The initial project key is immutable.
-- `DELETE /api/v1/projects/:projectId` — Transactionally deletes an owned project and its environments; returns `204`.
-- `GET /api/v1/projects/:projectId/audit-logs` — Returns authenticated, project-scoped management history. Supports `environmentId`, `action`, `resourceType`, `resourceId`, `startDate`, `endDate`, `page` (default 1), and `limit` (default 20, maximum 100). Results are newest-first with `{ logs, pagination }`; date filters are ISO timestamps.
-- `GET /api/v1/projects/:projectId/environments` — Lists the owned project’s environments in Development, Staging, Production order.
-- `POST /api/v1/projects/:projectId/flags` — Creates a project flag and initializes disabled, 0% configurations for each project environment. Example: `{ "name": "AI Career Chatbot", "key": "ai_career_chatbot", "description": "Career assistant" }`.
-- `GET /api/v1/projects/:projectId/flags` — Lists the project’s flags, newest first, including each environment configuration.
-- `GET /api/v1/projects/:projectId/flags/:flagId` — Returns one flag belonging to the owned project.
-- `PATCH /api/v1/projects/:projectId/flags/:flagId` — Updates only `name` and/or `description`; flag key and configurations are immutable through this endpoint.
-- `DELETE /api/v1/projects/:projectId/flags/:flagId` — Deletes the flag and all its environment configurations; returns `204`.
-- `PATCH /api/v1/projects/:projectId/flags/:flagId/environments/:environmentId` — Updates only the selected environment’s `enabled` and/or `rolloutPercentage` fields. Example: `{ "enabled": true, "rolloutPercentage": 25 }`; partial updates are supported.
-- `POST /api/v1/projects/:projectId/environments/:environmentId/api-keys` — Generates an environment-specific key. Example request: `{ "name": "JobNest backend" }`. The `data.apiKey.apiKey` secret is returned once and the response is `Cache-Control: no-store`.
-- `GET /api/v1/projects/:projectId/environments/:environmentId/api-keys` — Lists key metadata only (ID, name, display prefix, environment, dates, status); never returns plaintext or hashes.
-- `DELETE /api/v1/projects/:projectId/environments/:environmentId/api-keys/:keyId` — Revokes an environment key idempotently; preserves its metadata.
-- `POST /api/v1/evaluate` — External server-to-server single evaluation. Requires `Authorization: Bearer <environment-api-key>` and `{ "flagKey": "ai_chatbot", "userId": "external-user-123" }`. Returns `success` and `data` with the flag key, boolean decision, and reason.
-- `POST /api/v1/evaluate/bulk` — Evaluates 1–50 unique keys in one project-scoped database query. Request: `{ "userId": "external-user-123", "flagKeys": ["ai_chatbot", "resume_analyzer"] }`. Response: `{ "success": true, "data": { "flags": { "ai_chatbot": true }, "reasons": { "ai_chatbot": "FULL_ROLLOUT" } } }`; each requested key, including missing keys, has a decision.
-- `POST /api/v1/projects/:projectId/environments/:environmentId/evaluate` — Developer evaluation playground endpoint. Requires developer JWT cookie, trusted Origin, CSRF token, and `{ "flagKey": "ai_chatbot", "userId": "external-user-123" }`; returns the decision, reason, bucket when partial rollout applies, and selected configuration values.
+## System Architecture
 
-The JWT is never returned in JSON or stored by the frontend. It is an HttpOnly,
-`SameSite=Lax`, path `/` cookie; it is marked `Secure` in production and expires
-with the JWT. Browser requests use credentialed CORS from the configured
-`CLIENT_URL` (or comma-separated `CLIENT_ORIGINS` allowlist). All
-state-changing management endpoints (`POST`/`PATCH`/`DELETE` for auth, projects,
-flags, environment configs, API keys, and playground evaluation) enforce an
-allowlisted `Origin`, and all authenticated state-changing endpoints require the
-`featuregate_csrf` cookie value in `X-CSRF-Token` (`POST /api/v1/register` and
-`POST /api/v1/login` enforce `Origin`). External SDK calls to
-`/api/v1/evaluate` authenticate exclusively via Bearer API keys and reject
-session cookies.
+### Overall System Architecture
 
-This same-site setup is intended for a frontend and API on the same site. If
-they must be deployed on different sites, cookies require `SameSite=None;
-Secure`, HTTPS, explicit credentialed CORS origins, and a CSRF strategy suitable
-for that deployment. Do not use wildcard origins with credentials. Clearing
-the cookie on logout does not revoke a JWT that has already been stolen; it
-remains usable until its configured expiration.
+```mermaid
+flowchart LR
+    Dev["Developer Browser"] -->|"Cookie Auth + X-CSRF-Token"| FG_UI["FeatureGate React UI (:5173)"]
+    FG_UI -->|"/api/v1/*"| FG_API["FeatureGate Express API (:5000)"]
+    FG_API -->|"Mongoose + Transactions"| FG_DB[("MongoDB Replica Set / Atlas")]
 
-## Project and Environment Data
+    Student["JobNest Student Browser"] -->|"JWT Cookie + GET /api/v1/features"| JN_UI["JobNest React UI (:5174)"]
+    JN_UI -->|"GET /api/recommendation/recommend-jobs/:userId"| JN_API["JobNest Express API (:8000)"]
+    JN_API -->|"POST /api/v1/evaluate (Bearer Production Key)"| FG_API
+    JN_API --> JN_DB[("JobNest MongoDB")]
+    JN_API -->|"Port 5001 (only when enabled)"| ML["Flask ML Service / Node Fallback"]
+```
 
-Each project references its owner through `ownerId`; an owner can have many
-projects. A project has a lowercase URL-friendly key derived once from its
-initial name and a compound unique index on `{ ownerId, key }`, so different
-developers may reuse a key while one developer cannot. Renaming a project
-does not change its key. Each environment references a project by `projectId`;
-the compound `{ projectId, key }` index ensures default environment keys are
-unique within that project. Environment documents are separate so they can be
-referenced later by flags and environment-specific API keys.
+### Backend Layered Architecture
 
-Creating, updating, and deleting a project and its environments runs in a
-MongoDB transaction. Feature-flag creation, metadata/configuration updates,
-deletion, and project deletion also use transactions:
-creating a flag first updates a coordination version on its parent project,
-which serializes flag creation against deletion of that same project. Project
-deletion then removes its flags, environments, audit history, and project in
-one transaction. API-key creation/revocation and their audit records are also
-transactional.
-The MongoDB deployment must be a replica set or sharded cluster with
-transaction support (MongoDB Atlas supports this); a standalone MongoDB server
-receives an explicit HTTP 503 rather than risking a partial write.
+```mermaid
+flowchart LR
+    Req["HTTP Request"] --> Routes["Express Routes (Rate Limiters, Origin, CSRF)"]
+    Routes --> Mw["Middleware (requireAuth / requireApiKey, validateBody)"]
+    Mw --> Ctrl["Controllers (HTTP Parsing & Serialization)"]
+    Ctrl --> Svc["Services (Transactions, Rules, Bucketing)"]
+    Svc --> Models["Mongoose Models (Schemas, Indexes, Immutability)"]
+    Models --> DB[("MongoDB")]
+```
 
-Each FeatureFlag references its parent project and has an immutable key unique
-within that project (`{ projectId, key }`). Its configuration subdocuments
-reference each environment and store an independent boolean `enabled` and
-integer `rolloutPercentage` from 0 to 100. New flags always begin disabled at
-0% in Development, Staging, and Production; client-supplied environment
-configurations are not accepted. The key is generated from the name using
-lowercase underscore-separated words by default and may be customized during
-creation. The unique database index handles duplicate-key races.
+### Feature Evaluation Request Lifecycle
 
-Environment updates use MongoDB array filters to modify only the matching
-configuration fields. Unspecified fields and all other environments remain
-unchanged. Concurrent updates to different environments target separate
-array elements; concurrent writes to the same field use last-write-wins
-semantics. Disabling a flag preserves its rollout percentage. Rollout values
-describe eligibility configuration, not an exact measured percentage of
-active users. Runtime eligibility is calculated by the SHA-256 deterministic
-evaluation engine described below.
+```mermaid
+sequenceDiagram
+    actor Student as JobNest Student
+    participant FE as JobNest Frontend (:5174)
+    participant JN as JobNest Backend (:8000)
+    participant FG as FeatureGate API (:5000)
+    participant ML as Recommendation Engine
 
-Project reads and flag/environment writes constrain resources by their parent
-project and authenticated owner. Inaccessible projects or flags return `404`.
-Flag listing is currently unpaginated and intended for the assessment MVP;
-pagination may be needed as projects grow.
+    FE->>JN: GET /api/v1/features (HttpOnly JWT cookie)
+    JN->>JN: Extract req.id from verified JWT
+    JN->>FG: POST /api/v1/evaluate (Bearer Production Key, { flagKey: "job_recommendations", userId })
+    FG->>FG: Lookup keyHash -> Project & Env -> Evaluate SHA-256 bucket
+    FG-->>JN: 200 { success: true, data: { flagKey, enabled, reason } }
+    JN-->>FE: 200 { success: true, data: { flags: { job_recommendations } } } (no-store)
+    alt Flag enabled
+        FE->>JN: GET /api/recommendation/recommend-jobs/:userId
+        JN->>FG: Verify via requireFeature("job_recommendations")
+        FG-->>JN: enabled: true
+        JN->>ML: Run personalized job matching
+        ML-->>FE: Ranked recommendations
+    else Flag disabled
+        FE->>FE: Hide recommendations (/jobs and /browse remain available)
+        Note over JN: Direct API requests receive 403 FEATURE_DISABLED before ML runs
+    end
+```
 
-## Audit History
+### Database Entity Relationships
 
-FeatureGate records append-only management events for project creation and
-metadata changes; feature-flag creation, metadata changes, environment
-configuration changes, and deletion; and API-key creation and revocation.
-Each event records the authenticated developer and safe resource snapshots.
-Configuration updates produce one event per request with only the changed
-fields. Meaningful no-op updates and repeated API-key revocation preserve their
-successful response behavior but do not add another change event. Feature
-evaluation, bulk evaluation, and the developer playground are read-only and
-are not audited.
+```mermaid
+erDiagram
+    User ||--o{ Project : "owns (ownerId)"
+    User ||--o{ ApiKey : "createdBy"
+    User ||--o{ AuditLog : "actorId"
+    Project ||--|| Environment : "3 fixed envs (projectId)"
+    Project ||--o{ FeatureFlag : "contains (projectId)"
+    Project ||--o{ ApiKey : "scopes (projectId)"
+    Project ||--o{ AuditLog : "scopes (projectId)"
+    Environment ||--o{ ApiKey : "binds (environmentId)"
+    Environment ||--o{ AuditLog : "optional (environmentId)"
 
-`GET /api/v1/projects/:projectId/audit-logs` requires the developer's JWT
-session; application API keys cannot retrieve history. All results are scoped
-to a project owned by the authenticated developer. Environment filters must
-refer to an environment in that project. Supported action filters are
-`PROJECT_CREATED`, `PROJECT_UPDATED`, `FLAG_CREATED`, `FLAG_UPDATED`,
-`FLAG_CONFIGURATION_UPDATED`, `FLAG_DELETED`, `API_KEY_CREATED`, and
-`API_KEY_REVOKED`; resource types are `PROJECT`, `FEATURE_FLAG`, and
-`API_KEY`. `startDate` and `endDate` accept ISO-8601 timestamps. Invalid IDs,
-filters, ranges, or pagination values are rejected. The response includes
-explicitly serialized safe snapshots and bounded offset pagination.
+    User {
+        ObjectId _id PK
+        string name
+        string email UK
+        string passwordHash "select: false"
+    }
+    Project {
+        ObjectId _id PK
+        string name
+        string key "immutable, unique per ownerId"
+        string description
+        ObjectId ownerId FK
+    }
+    Environment {
+        ObjectId _id PK
+        ObjectId projectId FK
+        string name "Development|Staging|Production"
+        string key "immutable, unique per projectId"
+    }
+    FeatureFlag {
+        ObjectId _id PK
+        ObjectId projectId FK
+        string name
+        string key "immutable, unique per projectId"
+        array configurations "embedded [{environmentId, enabled, rolloutPercentage}]"
+    }
+    ApiKey {
+        ObjectId _id PK
+        ObjectId projectId FK
+        ObjectId environmentId FK
+        string name
+        string keyHash UK "SHA-256, select: false"
+        string prefix "fg_live_ + 8 hex"
+        Date revokedAt "nullable"
+    }
+    AuditLog {
+        ObjectId _id PK
+        ObjectId projectId FK
+        ObjectId environmentId FK "nullable"
+        ObjectId actorId FK
+        string action "8 enum values, immutable"
+        string resourceType "PROJECT|FEATURE_FLAG|API_KEY"
+        ObjectId resourceId
+        mixed previousValue
+        mixed newValue
+        array changedFields
+        Date createdAt "UTC"
+    }
+```
 
-The audit collection uses compound indexes on `{ projectId, createdAt: -1,
-_id: -1 }`, `{ projectId, environmentId, createdAt: -1 }`, and
-`{ projectId, resourceType, resourceId, createdAt: -1 }`. They support
-project-scoped chronological listing, environment filtering, and resource
-history lookups while preserving a stable timestamp tie-breaker. Each index
-improves the matching read pattern at the cost of additional index storage and
-write maintenance; no benchmarked performance claim is made. Offset pagination
-is bounded but can become less efficient at large offsets; cursor-based
-pagination is a possible future improvement.
+*Model & deletion details*: Plaintext API keys are never persisted—only SHA-256 `keyHash` is stored ([ApiKey.js](server/src/models/ApiKey.js)). All [AuditLog](server/src/models/AuditLog.js) fields are marked `immutable: true` and indexed on `{ projectId, createdAt: -1, _id: -1 }`, `{ projectId, environmentId, createdAt: -1 }`, and `{ projectId, resourceType, resourceId, createdAt: -1 }`. Deleting a feature flag keeps its audit logs and writes `FLAG_DELETED`; deleting a project removes the project, environments, flags, API keys, and audit logs in one transaction to prevent orphans.
 
-Each audit insert participates in the same MongoDB transaction as its
-management mutation. Project, feature-flag, and key mutations therefore fail
-if their audit insert fails; there is no non-atomic fallback. Transaction
-support requires a MongoDB replica set or sharded cluster. The transaction
-callback constructs event data from the state read inside the transaction;
-MongoDB driver transaction retry behavior lets conflicting updates re-read
-the latest state, so consecutive committed configuration changes have accurate
-before/after values.
+### Transactional Audit Logging Flow
 
-Deleting a feature flag retains its earlier events and appends `FLAG_DELETED`.
-Revoking an API key retains its events and appends `API_KEY_REVOKED`. For this
-assessment, permanently deleting a project deletes its audit history along
-with its flags, keys, environments, and project document in one transaction;
-there is intentionally no `PROJECT_DELETED` event that would immediately be
-removed. A production system might retain project-deletion activity in a
-separate organization-level or compliance audit store.
+```mermaid
+flowchart TD
+    Req["Authenticated Developer Mutation"] --> Guard["Origin + X-CSRF-Token + Strict Zod Validation"]
+    Guard --> Tx["mongoose.startSession() -> withTransaction()"]
+    Tx --> State["Verify Ownership & Read Previous State in Session"]
+    State --> Changed{"State Changed?"}
+    Changed -->|"No (No-op)"| Skip["Commit Without Duplicate Audit Record"]
+    Changed -->|"Yes"| Write["Apply DB Write"]
+    Write --> Audit["createAuditLog(allowlisted snapshots, session)"]
+    Audit -->|"Error"| Rollback["Abort Transaction & Roll Back Mutation"]
+    Audit -->|"OK"| Commit["Commit & Return 200 / 201"]
+```
 
-Automated audit tests use mocked MongoDB sessions. They verify session use and
-failure handling but do not claim real replica-set concurrency testing or
-benchmarks.
+---
 
-The application exposes no audit event creation, edit, or deletion API; history
-is append-only through the application. This is not cryptographically
-tamper-proof storage or a compliance certification: database administrators
-with sufficient privileges can still change stored records. Audit snapshots
-are allowlisted; API-key records include only safe metadata such as name,
-display prefix, environment, and status—never plaintext keys or hashes.
+## Technology Stack
 
-## Application API Keys and Evaluation
+- **Backend**: Node.js `>= 20` (ES Modules), Express `5`, MongoDB & Mongoose `8`, Zod `3`, Helmet `8`, CORS, `express-rate-limit`, `bcryptjs`, `jsonwebtoken`
+- **Frontend**: React `19`, Vite `6`, Tailwind CSS `4`, React Router `7`, Axios, Lucide React, Sonner
+- **Testing**: Vitest, Supertest, jsdom, React Testing Library
 
-Developer management and external application evaluation use separate
-credentials:
+---
 
-- The FeatureGate dashboard uses the Phase 2 HttpOnly JWT cookie. Project,
-  flag, key-management, and playground routes remain developer-authenticated;
-  state-changing browser requests retain trusted-Origin and CSRF checks.
-- An external application's **backend only** uses a Bearer API key. It can
-  evaluate flags only for the key's associated project and environment. API
-  keys cannot access management endpoints. Evaluation routes have no cookie
-  authentication or CSRF middleware; they require the explicit Bearer key.
-  CORS is a browser policy, not authentication, and server-to-server requests
-  normally do not send an Origin header.
+## Project Folder Structure
 
-Key generation uses Node's `crypto.randomBytes(32)`, giving 256 bits of
-cryptographically secure random entropy. The displayed format is
-`fg_live_<64 lowercase hex characters>`. FeatureGate hashes the **complete**
-secret with SHA-256 and stores only that hash, a short display prefix,
-project/environment references, creator and lifecycle metadata. The complete
-plaintext is returned once at creation with `Cache-Control: no-store`; it is
-not available in list responses or stored in browser storage. SHA-256 is
-suitable for lookup because random 256-bit secrets cannot feasibly be guessed;
-human-chosen passwords have low entropy and therefore use a deliberately slow
-password hash (bcrypt) instead. Revocation sets `revokedAt`; revoked keys stay
-visible as metadata but fail subsequent authentication. An evaluation request
-already authenticated while revocation commits may complete.
+```text
+FeatureGate/
+├── .code0/tasks/          # Recorded Code0 IDE task artifacts
+├── examples/
+│   └── evaluate-flag.mjs  # Standalone Node.js client demo
+├── screenshots/
+│   └── README.md          # Capture checklist & redaction rules
+├── server/
+│   ├── .env.example
+│   ├── package.json
+│   └── src/
+│       ├── app.js         # Middleware, limiters, routers, error handling
+│       ├── server.js      # Process & MongoDB startup
+│       ├── config/        # Zod-validated env config & DB bootstrap
+│       ├── constants/     # Audit actions & resource types
+│       ├── controllers/   # HTTP handlers
+│       ├── middleware/    # Auth, API keys, CSRF/Origin, Zod validation, errors
+│       ├── models/        # Mongoose schemas & indexes
+│       ├── routes/        # Express route definitions
+│       ├── services/      # Business rules, transactions, evaluation engine
+│       ├── utils/         # SHA-256 bucketing, API key crypto, cookies, transactions
+│       ├── validators/    # Strict Zod schemas
+│       └── tests/         # Vitest + Supertest backend suite
+├── client/
+│   ├── .env.example
+│   ├── package.json
+│   └── src/
+│       ├── App.jsx        # ErrorBoundary, Suspense, React Router routes
+│       ├── context/       # AuthContext, ProjectContext, ThemeContext
+│       ├── hooks/         # useProjects, useFeatureFlags, useDialogAccessibility
+│       ├── lib/           # Axios apiClient (CSRF & 401 handling), audit labels
+│       ├── pages/         # Landing, Login, Register, Dashboard, Projects, Project tabs, 404
+│       ├── components/    # Layout, common UI, flags, evaluation, audit
+│       ├── services/      # Domain API wrappers
+│       └── tests/         # Vitest + RTL client suite
+├── API.md
+├── CODE0_USAGE.md
+├── DEMO_SCRIPT.md
+├── TESTING.md
+└── README.md
+```
 
-Project deletion and API key creation both write a mutation version on the
-parent project in their MongoDB transactions. This serializes those competing
-operations; project deletion then removes API keys, flags, environments, audit
-history, and the project atomically. Transactions require a replica set or
-sharded cluster.
+---
 
-### Deterministic bucketing
+## Local Setup & Running the Application
 
-For a partial rollout, the evaluator serializes the tuple
-`[projectId, immutableFlagKey, externalUserId]` as JSON, hashes its UTF-8 bytes
-with SHA-256, reads the first unsigned 32-bit big-endian value, then takes
-modulo 100. The stable bucket is an integer from 0 to 99; rollout percentage is
-not included in the hash. Eligibility is `bucket < rolloutPercentage`.
-Therefore the same project/flag/user gets the same bucket regardless of
-rollout changes, and increasing a threshold can only add buckets to the
-eligible set—never remove previously eligible users. Project and flag identity
-are part of the tuple, which scopes assignments. The same bucket is used in
-every environment; each environment's enabled and percentage configuration
-decides independently whether it applies.
+### Prerequisites
+- **Node.js `>= 20`** and **npm** *(on Windows PowerShell, use `npm.cmd` if `npm.ps1` is blocked)*
+- **Git**
+- **MongoDB Replica Set or MongoDB Atlas**: Audited project, flag, and API key mutations run inside MongoDB multi-document transactions. A standalone `mongod` server returns HTTP `503` by design rather than risking partial non-atomic writes.
 
-With 25% rollout, buckets 0–24 are eligible: this is approximately 25% of a
-large user population, not exactly 25% of every small group. The 32-bit modulo
-has a negligible mathematical distribution skew, and SHA-256 does not promise
-perfectly uniform assignment for any finite sample. Bucket calculation takes
-O(L) time and O(L) temporary space in the serialized input length L (bounded
-by validated identifiers), independent of the number of users. This is
-algorithmic complexity, not a claim of cryptographic constant-time execution.
-Database lookup is separate: single evaluation uses indexed project/key
-lookup, while bulk evaluation fetches requested flags with one
-project-scoped `$in` query and then evaluates them in memory. FeatureGate does
-not persist per-user decisions.
+### 1. Clone & Install
 
-Evaluation precedence is: missing flag, missing environment configuration,
-disabled flag, zero rollout, full rollout, then deterministic partial rollout.
-Evaluation results use reasons such as `FLAG_NOT_FOUND`, `FLAG_DISABLED`,
-`ZERO_ROLLOUT`, `FULL_ROLLOUT`, `INCLUDED_IN_ROLLOUT`, and
-`EXCLUDED_FROM_ROLLOUT`. Missing flags are valid `200` decisions with
-`enabled: false`; database errors are reported as failures (503/500), not
-silently treated as disabled. Evaluation responses set `Cache-Control:
-no-store`.
+```powershell
+git clone https://github.com/ShaikMusharaff/FeatureGate.git
+cd FeatureGate
 
-The evaluation routes use a configurable in-memory IP failure limiter
-(`EVALUATION_AUTH_FAILURE_LIMIT`, default 30 per 15 minutes) and a per-key
-limit (`EVALUATION_RATE_LIMIT`, default 600 per 15 minutes). The shared API
-limiter is skipped for evaluation routes. These counters are process-local;
-multiple server instances do not share limits. Evaluation depends on MongoDB
-availability for each request and there is no distributed cache, streaming
-update channel, advanced targeting, or official SDK.
+cd server
+npm.cmd install
 
-### External application example
+cd ..\client
+npm.cmd install
+```
 
-Generate a key for each environment and store it only in the external
-application backend's secret environment, for example
-`FEATUREGATE_API_KEY`. Never embed it in browser JavaScript or commit it.
+### 2. Configure Environment Variables
 
-```javascript
-async function isFeatureEnabled(flagKey, userId, fallback = false) {
-  try {
-    const response = await fetch(
-      `${process.env.FEATUREGATE_URL}/api/v1/evaluate`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${process.env.FEATUREGATE_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ flagKey, userId: String(userId) }),
-        signal: AbortSignal.timeout(2000),
-      },
-    );
-    if (!response.ok) return fallback;
-    const result = await response.json();
-    return typeof result.data?.enabled === "boolean"
-      ? result.data.enabled
-      : fallback;
-  } catch {
-    return fallback;
+Copy the templates (`never commit real .env files`):
+
+```powershell
+# From repository root:
+Copy-Item server\.env.example server\.env
+Copy-Item client\.env.example client\.env
+```
+
+**Backend (`server/.env`, see [server/.env.example](server/.env.example))**:
+
+| Variable | Purpose | Required | Example |
+| --- | --- | --- | --- |
+| `NODE_ENV` | `development`, `test`, or `production` | Optional (`development`) | `development` |
+| `PORT` | Express API port | Optional (`5000`) | `5000` |
+| `MONGODB_URI` | MongoDB replica set / Atlas URI | Required (fallback local) | `mongodb://127.0.0.1:27017/featuregate` |
+| `JWT_SECRET` | HS256 signing secret (min `32` chars) | **Required** | `replace_with_secure_random_secret_32_chars` |
+| `JWT_EXPIRES_IN` | Token and cookie lifetime | Optional (`1d`) | `1d` |
+| `CLIENT_URL` | Allowlisted frontend origin (or comma-separated `CLIENT_ORIGINS`) | Optional (`http://localhost:5173`) | `http://localhost:5173` |
+| `EVALUATION_RATE_LIMIT` | Requests / 15 min per valid API key | Optional (`600`) | `600` |
+| `EVALUATION_AUTH_FAILURE_LIMIT` | Invalid-key `401` attempts / 15 min per IP | Optional (`30`) | `30` |
+
+**Frontend (`client/.env`, see [client/.env.example](client/.env.example))**:
+
+| Variable | Purpose | Required | Example |
+| --- | --- | --- | --- |
+| `VITE_API_URL` | Backend API base URL | Optional (`http://localhost:5000/api`) | `http://localhost:5000/api` |
+
+### 3. Start Servers & Verify Health
+
+```powershell
+# Terminal 1 — Backend (http://localhost:5000)
+cd server
+npm.cmd run dev
+
+# Terminal 2 — Frontend (http://localhost:5173)
+cd client
+npm.cmd run dev
+```
+
+Verify readiness at `http://localhost:5000/api/health` -> expects HTTP `200` `{"status":"ok","database":"connected","timestamp":"..."}` (or `503` when MongoDB is unavailable).
+
+---
+
+## API Overview
+
+Full request schemas, status codes, and constraints live in **[API.md](API.md)**.
+
+### Two Distinct Authentication Models
+
+| Model | Endpoints | Credential & Validation |
+| --- | --- | --- |
+| **Developer Authentication** | `/api/v1/auth/me`, `/api/v1/auth/logout`, `/api/v1/dashboard/summary`, `/api/v1/projects*` | `HttpOnly`, `SameSite=Lax`, `HS256` JWT cookie (`featuregate_session`). State-changing mutations also validate `Origin` + `X-CSRF-Token` (`featuregate_csrf`). `/api/v1/auth/register` & `/api/v1/auth/login` require trusted `Origin` and issue cookies. |
+| **Application Evaluation Authentication** | `POST /api/v1/evaluate`, `POST /api/v1/evaluate/bulk` | `Authorization: Bearer fg_live_<64-hex>` validated by SHA-256 `keyHash` lookup. Exempt from browser CSRF and strictly rejects session cookies (`401`). Keys can read flags only in their bound `{ projectId, environmentId }` and cannot mutate flags. |
+
+### Core Endpoints Summary
+
+| Group | Endpoints |
+| --- | --- |
+| **Health** | `GET /api/health` |
+| **Auth** | `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` |
+| **Dashboard & Projects** | `GET /api/v1/dashboard/summary`, `GET/POST /api/v1/projects`, `GET/PATCH/DELETE /api/v1/projects/:projectId`, `GET /api/v1/projects/:projectId/environments` |
+| **Flags** | `GET/POST /api/v1/projects/:projectId/flags`, `GET/PATCH/DELETE .../flags/:flagId`, `PATCH .../flags/:flagId/environments/:environmentId` |
+| **API Keys & Playground** | `GET/POST .../api-keys`, `DELETE .../api-keys/:keyId`, `POST .../environments/:environmentId/evaluate` |
+| **Evaluation & Audit** | `POST /api/v1/evaluate`, `POST /api/v1/evaluate/bulk`, `GET /api/v1/projects/:projectId/audit-logs` |
+
+### Bulk Evaluation Contract Example
+
+Every requested key—including disabled or missing flags—receives an explicit decision and reason (`Cache-Control: no-store`):
+
+```json
+// POST /api/v1/evaluate/bulk
+{
+  "userId": "student_user_a",
+  "flagKeys": ["job_recommendations", "nonexistent_flag"]
+}
+
+// 200 OK
+{
+  "success": true,
+  "data": {
+    "flags": {
+      "job_recommendations": true,
+      "nonexistent_flag": false
+    },
+    "reasons": {
+      "job_recommendations": "INCLUDED_IN_ROLLOUT",
+      "nonexistent_flag": "FLAG_NOT_FOUND"
+    }
   }
 }
 ```
 
-Choose fallback behavior for each feature: newly introduced or sensitive
-functionality should generally default off, while existing availability-critical
-behavior may need a different explicit fallback. A valid disabled result is
-different from timeout, 429, or service failure. Dedicated project views
-(`/projects/:projectId/api-keys` and `/projects/:projectId/playground`) provide
-the environment API-key manager, developer evaluation playground, and copyable
-single/bulk integration examples.
+---
 
-## Frontend Dashboard Architecture (Phase 7)
+## Feature Evaluation Algorithm
 
-The React + Vite frontend (`client/src/`) uses a responsive authenticated shell (`AppLayout` with `Sidebar`, `Header`, `Breadcrumbs`, and a persistent Light/Dark `ThemeContext` storing only `featuregate_theme` in `localStorage`) and dedicated URL routes:
+Implemented in [bucketing.js](server/src/utils/bucketing.js) and [evaluationService.js](server/src/services/evaluationService.js):
 
-- `/`, `/login`, `/register` — Public status landing page and cookie-authenticated developer sign-in/registration.
-- `/dashboard` — Workspace overview showing `totalProjects`, `totalFlags`, `enabledConfigurations` (environment states enabled, distinct from total flags), `activeApiKeys`, recent projects, and recent audit activity via `GET /api/v1/dashboard/summary`.
-- `/projects` — Searchable project grid with `flagCount`, environments, create/edit/delete dialogs, and settings shortcut.
-- `/projects/:projectId` — Project overview with environment-scoped stats (`?environment=development|staging|production`), quick navigation, and recent project activity.
-- `/projects/:projectId/flags` — Environment-specific feature flag toggles, rollout slider/number inputs with unsaved-change indicator and cancel/save actions, and `ConfirmDialog` safeguards for Production updates.
-- `/projects/:projectId/api-keys` — Environment-scoped API key listing, one-time secret generation dialog, `ConfirmDialog` revocation, and copyable Node.js/cURL/PowerShell integration snippets.
-- `/projects/:projectId/playground` — Authenticated developer evaluation playground showing decision, reason, deterministic bucket (`0–99`), and eligibility explanation.
-- `/projects/:projectId/audit-logs` — Read-only project audit history with environment, action, resource, date filters, resource-specific `View history` links, and bounded pagination.
-- `/projects/:projectId/settings` — Project metadata editor, immutable key reference, default environment overview, and Danger Zone deletion requiring exact project key confirmation.
+1. **Precedence Rules**:
+   - Missing flag -> `enabled: false` (`FLAG_NOT_FOUND`)
+   - Missing environment config -> `enabled: false` (`CONFIGURATION_NOT_FOUND`)
+   - Invalid stored config (`!boolean` or non-integer percentage) -> throws HTTP `500`
+   - `enabled === false` -> `enabled: false` (`FLAG_DISABLED`)
+   - `rolloutPercentage === 0` -> `enabled: false` (`ZERO_ROLLOUT`)
+   - `rolloutPercentage === 100` -> `enabled: true` (`FULL_ROLLOUT`)
+2. **Deterministic SHA-256 Bucketing (`1–99%`)**:
+   ```javascript
+   const digest = crypto
+     .createHash("sha256")
+     .update(JSON.stringify([String(projectId), flagKey, userId]), "utf8")
+     .digest();
+   const bucket = digest.readUInt32BE(0) % 100; // Integer 0..99
+   const enabled = bucket < configuration.rolloutPercentage;
+   ```
+3. **Engineering Properties & Complexity**:
+   - **Stable & Monotonic**: Because `bucket` depends strictly on `(projectId, flagKey, userId)` and never on `rolloutPercentage`, raising rollout from `25% -> 50% -> 75% -> 100%` never drops previously included users. Unlike `Math.random()`, repeated requests always yield identical decisions.
+   - **Environment & Project Isolation**: Evaluating the same `userId` in `Development` vs `Production` uses separate `environmentId` subdocuments, and `projectId` scopes the hash per project.
+   - **Complexity**:
+     - Single evaluation: `O(1)` time (`1` indexed `{ projectId, key }` lookup + `1` fixed-size SHA-256 digest) and `O(1)` memory.
+     - Bulk evaluation (`k` flags, `1 <= k <= 50`): `1` batched `$in` MongoDB query + `O(k)` time/space in memory (eliminates N+1 queries).
+     - Storage: `O(1)` database configuration per flag regardless of user count `N` (no per-user assignment table required).
+   - **Population Note**: Small samples (e.g., 10 users at `50%`) vary around `50%` stochastically rather than yielding an exact `5/10` split. For example, at `50%`, `user_1` hashing to bucket `18` gets `true` (`INCLUDED_IN_ROLLOUT`), while `user_2` hashing to bucket `73` gets `false` (`EXCLUDED_FROM_ROLLOUT`).
 
-### Recommended Screenshots for Submission
+---
 
-1. Workspace Overview (`/dashboard`) showing live summary cards and recent activity.
-2. Feature Flags (`/projects/:projectId/flags?environment=production`) showing rollout controls and Production confirmation dialog.
-3. API Keys & Integration Guide (`/projects/:projectId/api-keys`) showing prefix-only table and one-time generation modal.
-4. Evaluation Playground (`/projects/:projectId/playground`) showing deterministic bucket calculation.
-5. Audit History (`/projects/:projectId/audit-logs`) showing before/after diffs and filters.
+## External Application Integration & JobNest
 
-## Verification Commands
+### Standalone Test Without JobNest
 
-- Backend tests (mocked/isolated, no external database required):
-
-  ```powershell
-  cd C:\Users\smush\OneDrive\Documents\FeatureGate\server
-  npm.cmd test
-  ```
-
-- Frontend tests (Vitest + React Testing Library):
-
-  ```powershell
-  cd C:\Users\smush\OneDrive\Documents\FeatureGate\client
-  npm.cmd test
-  ```
-
-- Frontend production build:
-
-  ```powershell
-  cd C:\Users\smush\OneDrive\Documents\FeatureGate\client
-  npm.cmd run build
-  ```
-
-## Security Notes
-
-- Never place real database credentials or production `JWT_SECRET` values in `.env.example`.
-- `CLIENT_URL` (or comma-separated `CLIENT_ORIGINS`) restricts allowed browser origins via credentialed CORS.
-- `JWT_SECRET` must be at least 32 characters; `JWT_EXPIRES_IN` defaults to `1d`. Tokens use HS256.
-- The frontend does not persist or read the JWT; session restoration calls the protected `/api/v1/auth/me` endpoint.
-- Login and registration set an HttpOnly, SameSite=Lax session cookie with Path `/`, Secure in production, and a lifetime matching the JWT. Browser clients send credentials; the `featuregate_csrf` cookie is readable by JavaScript and is sent as `X-CSRF-Token` across all authenticated state-changing requests (projects, flags, environment updates, API keys, playground evaluation, and logout).
-- Cross-site frontend/API deployment requires `SameSite=None; Secure`, HTTPS, explicit credentialed CORS origins, and a CSRF strategy suited to that deployment. Never use wildcard CORS origins with credentials.
-- If deploying behind a reverse proxy or load balancer, configure Express `trust proxy` so rate limiters (`authLimiter`, global `/api` limiter, and `invalidKeyLimiter`) attribute traffic by real client IP rather than the proxy IP.
-- Logout clears the browser cookies but cannot revoke a JWT that has already been stolen; it remains valid until expiry. Server-side token revocation is not implemented.
-- Dependency audit note (`npm.cmd audit --json`): client has `0` known vulnerabilities; server reports `8` advisories (`mongoose`/driver `critical`, `zod` `high`, dev-only `vitest`/`nodemon`), whose automatic upgrades require major version bumps (`mongoose` v9, `zod` v4, `vitest` v5) avoided during assessment hardening. Plan major-version upgrades before production deployment. See [TESTING.md](TESTING.md) for full verification details.
-
-## Real-World Integration Example: JobNest
-
-FeatureGate integrates with **JobNest** (a separate local MERN job portal running on backend port `8000` and frontend port `5174`) to remotely control its personalized job recommendation system (`job_recommendations`):
-
-- **Flag key**: `job_recommendations`
-- **Backend enforcement**: JobNest calls `POST /api/v1/evaluate` server-side with its environment-scoped Bearer API key and the authenticated user's ID (`req.id`), enforcing decisions before executing ML recommendations.
-- **Deterministic rollout & environments**: Development, Staging, and Production API keys isolate environments, while FeatureGate handles SHA-256 deterministic percentage rollouts and records configuration changes in its audit log.
-- **Fail-open resilience**: Bounded `2000ms` timeout (`AbortSignal.timeout`) falls back safely if FeatureGate is unreachable without altering explicit `false` decisions (`FLAG_DISABLED`, `ZERO_ROLLOUT`, `EXCLUDED_FROM_ROLLOUT`, `FLAG_NOT_FOUND`).
-
-### Standalone Node.js Evaluation Example
-
-You can test FeatureGate's single evaluation API independently using [examples/evaluate-flag.mjs](examples/evaluate-flag.mjs):
+Run [examples/evaluate-flag.mjs](examples/evaluate-flag.mjs) directly using Node `>= 20`:
 
 ```powershell
 $env:FEATUREGATE_URL="http://localhost:5000"
 $env:FEATUREGATE_API_KEY="YOUR_ENVIRONMENT_API_KEY"
 node examples/evaluate-flag.mjs job_recommendations user_123
 ```
+
+API keys must remain strictly on external **backends** (never in browser bundles, `localStorage`, URLs, or client logs).
+
+### Reference Integration: JobNest (`job_recommendations`)
+
+FeatureGate remotely controls **only** JobNest's personalized job recommendation system (`job_recommendations`) across separate local applications and databases (`FeatureGate` on `:5000`/`:5173`, `JobNest` in a sibling `JobSeek/` directory on `:8000`/`:5174`):
+
+- **One Production API Key**: Configured exclusively in `JobSeek/backend/.env` (`FEATUREGATE_ENABLED=true`, `FEATUREGATE_URL=http://localhost:5000`, `FEATUREGATE_API_KEY`, `FEATUREGATE_TIMEOUT_MS=2000`). Switching environments only requires swapping that backend key.
+- **Stable Student Identity**: JobNest reads `req.id` from its verified JWT cookie—never from query params or request bodies—so newly registered JobNest students are evaluated automatically on first login.
+- **Frontend Sync & Enforcement**: `GET /api/v1/features` returns `{ success: true, data: { flags: { job_recommendations } } }` with `Cache-Control: no-store, no-cache, must-revalidate`. Redux (`featureFlagSlice`, blacklisted from `redux-persist`) clears flags on logout and refreshes on login, reload, and window focus. `GET /api/recommendation/recommend-jobs/:userId` verifies authentication, user ownership (`req.params.userId === req.id`), and `requireFeature("job_recommendations")`, returning `403 FEATURE_DISABLED` before touching DB queries or Python ML inference when disabled. Ordinary job search and browsing stay unaffected.
+- **Fail-Open Trade-Off (`fallback = true`)**: `isFeatureEnabled()` enforces `AbortSignal.timeout(2000)` and preserves valid `false` responses (`FLAG_DISABLED`, `ZERO_ROLLOUT`, `EXCLUDED_FROM_ROLLOUT`, `FLAG_NOT_FOUND`). Only infrastructure/auth failures (timeout, `ECONNREFUSED`, `401`/`429`/`5xx`, invalid JSON) trigger `fallback = true`. **Honest caveat**: during a FeatureGate outage, this fail-open policy keeps recommendations available even if `job_recommendations` was remotely disabled. Change `FEATURE_FALLBACKS[FEATURE_KEYS.JOB_RECOMMENDATIONS]` to `false` for strict fail-closed behavior.
+
+---
+
+## Security & Dependency Audit
+
+### Implemented Controls
+- **Passwords & JWT**: `bcryptjs` (`12` rounds), 72-byte UTF-8 password cap, `HS256` JWT in `HttpOnly`, `SameSite=Lax` cookies (`Secure` in `production`), re-validated against `User.findById`.
+- **CSRF & CORS**: Explicit `CLIENT_URL`/`CLIENT_ORIGINS` allowlist (wildcards/paths rejected at startup); all authenticated mutations validate `Origin` + constant-time `X-CSRF-Token`.
+- **Validation & IDOR**: `.strict()` Zod schemas block mass assignment; `10kb` JSON payload limit; 24-hex ObjectId checks; owner-scoped DB queries; `auditLogs` append-only (`404` on write methods).
+- **Rate Limiters & Safe Errors**: `authLimiter` (`30` / 15 min) protects `/login` and `/register`; `invalidKeyLimiter` counts only `401` API key failures; `authenticatedKeyLimiter` (`600` / 15 min) throttles valid keys; `500` errors mask stack traces and DB/transaction outages return `503`.
+
+### Dependency Vulnerability Audit (`npm.cmd audit --json` & `npm.cmd outdated --json`)
+- **FeatureGate Client**: **`0` known vulnerabilities**.
+- **FeatureGate Server**: **`8` advisories** (`4` critical, `1` high, `3` moderate). All affected packages are already at their latest compatible `wanted` semver patches (`mongoose@8.24.15`, `zod@3.25.76`, `vitest@3.2.7`); fixing them requires breaking major-version upgrades (`mongoose` v9, `zod` v4, dev-only `vitest` v5) plus `minimatch` under dev-only `nodemon`. `10kb` JSON body limits + `.strict()` Zod schemas and absence of client-supplied DB/OIDC URIs mitigate runtime exposure, while full counts and JobNest audit details are preserved in **[TESTING.md](TESTING.md)**.
+
+---
+
+## Testing & Verification Summary
+
+Executed **`2026-12-18`** — full commands, category breakdown (unit, mocked API, component, local HTTP), statistical tolerances, and manual Scenarios A–I live in **[TESTING.md](TESTING.md)**.
+
+| Suite / Check | Verification Type & Mock Boundary | Latest Result |
+| --- | --- | --- |
+| `cd server && npm.cmd test` | Vitest + Supertest (**Mongoose models & sessions mocked**) | **PASSED**: `8` files, `73` tests (`8.64s`) |
+| `cd client && npm.cmd test` | Vitest + jsdom + RTL (**API services mocked**) | **PASSED**: `5` files, `16` tests (`7.96s`) |
+| `cd client && npm.cmd run build` | Vite production bundle (`dist/`) | **PASSED**: `2370` modules (`8.22s`) |
+| `../JobSeek/backend` (`npm.cmd test`) | `node:test` + local `node:http` & Express integration | **PASSED**: `3` suites, `17` tests (`4.36s`) |
+| `../JobSeek/frontend` (`npm.cmd run build`) | Vite production bundle (`dist/`) | **PASSED**: `2273` modules (`11.59s`) |
+| Live two-app JobNest E2E (`Scenarios A–I`) | Real MongoDB + Production API key in `JobSeek/backend/.env` | **PENDING** *(standalone FeatureGate `0%`/`100%`/`50%` verified manually earlier)* |
+
+---
+
+## AI-Assisted Development (Code0)
+
+FeatureGate's core backend, schemas, evaluation engine, and audit system (`fe7855c` through `b981bc7`) were developed incrementally using the **Code0 VS Code extension**, while subsequent UI refinement, JobNest integration, and final QA hardening were performed separately and are not attributed to Code0. Because automated backend tests mock Mongoose models/sessions, critical flows—including `0%`, `50%`, and `100%` deterministic rollouts—were verified independently.
+
+| Development Task | Code0 Assistance | Verification and Outcome |
+| --- | --- | --- |
+| **1. MERN Foundation & Architecture** | Scaffolded Express 5 ESM backend, `GET /api/health`, Vite/React shell, and Vitest + Supertest setup | Fixed Windows `npm.cmd` usage, `package.json` dependency quirk, `.env.example` templates, and HTTP `503` degraded health checks (`health.test.js`: `6` mocked tests pass) |
+| **2. Developer Auth & Cookie CSRF** | Generated `User` model, `bcryptjs`/JWT auth, Zod schemas, then migrated to `/api/v1/auth/*` cookie + CSRF flow | Replaced `authStorage.js` token storage with `HttpOnly` cookies + `Origin`/`X-CSRF-Token` checks (`auth.test.js`: `9` mocked tests pass) |
+| **3. Projects, Environments & Flags** | Built owner-scoped project/3-env CRUD, `FeatureFlag` subdocuments, `arrayFilters` updates, and UI dialogs | Verified owner IDOR guards, safe `false`/`0%` defaults, immutable keys, and `503` transaction checks (`projects.test.js`: `13`, `featureFlags.test.js`: `16` mocked tests pass) |
+| **4. Deterministic Evaluation & API Keys** | Implemented SHA-256 `0–99` bucketing, `fg_live_` hashed keys, `/evaluate` + `/bulk` APIs, and Playground | Verified mocked suites (`bucketing.test.js`: `8`, `apiKeysEvaluation.test.js`: `12`) plus manual live checks (`0%`, `100%`, deterministic `50%` on `user1`–`user10`, repeatability) |
+| **5. Transactional Audit Logging** | Created immutable `AuditLog` model, `withTransaction` `createAuditLog`, no-op skip, and `AuditHistory` UI | Verified all 8 audit actions, rollback on audit failure, secret redaction, and read-only enforcement across mocked-session backend suites |
+
+Full details, prompt/transcript boundaries, and clickable evidence links live in **[CODE0_USAGE.md](CODE0_USAGE.md)**.
+
+---
+
+## Engineering Decisions & Trade-Offs
+
+- **Separate Developer JWT vs. Application API Key Auth**: Keeps browser session cookies + CSRF strictly separate from stateless server-to-server Bearer tokens, reducing accidental session misuse on `/api/v1/evaluate`.
+- **Services Separated from Controllers**: Centralizes transaction orchestration, ownership enforcement, and audit snapshotting in `server/src/services/`, keeping controllers thin and testable.
+- **MongoDB Multi-Document Transactions**: Guarantees atomic business writes + `AuditLog` persistence, at the cost of requiring a replica set/Atlas (`503` on standalone `mongod`).
+- **Bounded `2000ms` Timeout + Fail-Open Policy in JobNest**: Protects JobNest latency during outages at the expense of temporarily keeping recommendations available if FeatureGate goes down.
+
+---
+
+## Known Limitations
+
+- Boolean flags and integer percentage rollouts (`0–100%`) only; no attribute/segment targeting rules.
+- Stateless JWT logout clears cookies without a server-side token revocation blocklist before token expiry.
+- In-memory `express-rate-limit` store and unset Express `trust proxy` (requires configuration behind reverse proxies).
+- Project deletion permanently deletes that project's `AuditLog` entries; audit history uses offset pagination (`max limit 100`).
+- JobNest checks feature updates on login, reload, and window focus (no WebSocket push) and uses fail-open fallback for `job_recommendations`.
+- Automated backend tests mock Mongoose models/sessions; no ESLint scripts are configured; local-only development setup.
+
+## Future Improvements
+
+- Attribute/user-segment targeting rules and multi-variant (JSON/string) flags.
+- Cursor-based audit log pagination and separate immutable organization-level audit retention.
+- Redis-backed rate limiting, short-TTL read-through SDK evaluation caching, or SSE/WebSocket push updates.
+- Scheduled major dependency upgrades (`mongoose` v9, `zod` v4, `vitest` v5) and reverse-proxy `trust proxy` hardening before cloud deployment.
