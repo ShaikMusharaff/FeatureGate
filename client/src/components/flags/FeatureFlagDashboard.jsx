@@ -4,7 +4,7 @@ import FeatureFlagCard from "./FeatureFlagCard.jsx";
 import FeatureFlagDialog from "./FeatureFlagDialog.jsx";
 import { useFeatureFlags } from "../../hooks/useFeatureFlags.js";
 
-export default function FeatureFlagDashboard({ projectId, environment }) {
+export default function FeatureFlagDashboard({ projectId, environment, onViewHistory }) {
   const { flags, loading, error, refresh, saveFlag, saveEnvironment, addFlag, removeFlag } =
     useFeatureFlags(projectId);
   const [query, setQuery] = useState("");
@@ -111,6 +111,7 @@ export default function FeatureFlagDashboard({ projectId, environment }) {
               onConfiguration={(payload) => saveEnvironment(flag._id, environment._id, payload)}
               onEdit={() => setDialog({ mode: "edit", flag })}
               onDelete={() => setDialog({ mode: "delete", flag })}
+              onViewHistory={() => onViewHistory?.(flag)}
             />
           ))}
         </div>

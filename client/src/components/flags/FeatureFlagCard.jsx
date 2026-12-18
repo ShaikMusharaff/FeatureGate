@@ -2,7 +2,14 @@ import { useEffect, useState } from "react";
 import { Clipboard, Loader2, MoreHorizontal, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 
-export default function FeatureFlagCard({ flag, environment, onConfiguration, onEdit, onDelete }) {
+export default function FeatureFlagCard({
+  flag,
+  environment,
+  onConfiguration,
+  onEdit,
+  onDelete,
+  onViewHistory,
+}) {
   const configuration = flag.configurations.find(
     ({ environmentId }) => String(environmentId) === String(environment._id),
   );
@@ -80,6 +87,7 @@ export default function FeatureFlagCard({ flag, environment, onConfiguration, on
             <MoreHorizontal className="h-5 w-5" />
           </summary>
           <div className="absolute right-0 z-10 mt-1 w-36 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+            <button type="button" onClick={onViewHistory} className="w-full rounded px-3 py-2 text-left text-sm text-slate-200 hover:bg-slate-800">View history</button>
             <button type="button" onClick={onEdit} className="w-full rounded px-3 py-2 text-left text-sm text-slate-200 hover:bg-slate-800">Edit details</button>
             <button type="button" onClick={onDelete} className="w-full rounded px-3 py-2 text-left text-sm text-rose-300 hover:bg-rose-500/10">Delete flag</button>
           </div>

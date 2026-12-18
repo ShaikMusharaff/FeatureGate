@@ -30,6 +30,7 @@ export async function createApiKey(req, res, next) {
       req.params.projectId,
       req.params.environmentId,
       req.validatedBody.name,
+      req.user.name,
     );
     if (!key) return res.status(404).json({ error: { message: "Project or environment not found" } });
     return res.status(201).json({ data: { apiKey: key } });
@@ -61,6 +62,7 @@ export async function revokeApiKey(req, res, next) {
       req.params.projectId,
       req.params.environmentId,
       req.params.keyId,
+      req.user.name,
     );
     if (!revoked) return res.status(404).json({ error: { message: "API key not found" } });
     return res.status(200).json({ data: { message: "API key revoked" } });

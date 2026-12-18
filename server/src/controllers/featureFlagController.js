@@ -46,7 +46,12 @@ export async function getFlags(req, res, next) {
 export async function createFlag(req, res, next) {
   if (!validateIds(req, res)) return;
   try {
-    const flag = await createProjectFlag(req.user.id, req.params.projectId, req.validatedBody);
+    const flag = await createProjectFlag(
+      req.user.id,
+      req.params.projectId,
+      req.validatedBody,
+      req.user.name,
+    );
     if (!flag) return notFound(res);
     return res.status(201).json({ data: { flag } });
   } catch (error) {
@@ -73,6 +78,7 @@ export async function updateFlag(req, res, next) {
       req.params.projectId,
       req.params.flagId,
       req.validatedBody,
+      req.user.name,
     );
     if (!flag) return notFound(res);
     return res.status(200).json({ data: { flag } });
@@ -84,7 +90,12 @@ export async function updateFlag(req, res, next) {
 export async function deleteFlag(req, res, next) {
   if (!validateIds(req, res, true)) return;
   try {
-    const deleted = await deleteProjectFlag(req.user.id, req.params.projectId, req.params.flagId);
+    const deleted = await deleteProjectFlag(
+      req.user.id,
+      req.params.projectId,
+      req.params.flagId,
+      req.user.name,
+    );
     if (!deleted) return notFound(res);
     return res.status(204).end();
   } catch (error) {
@@ -101,6 +112,7 @@ export async function updateFlagEnvironment(req, res, next) {
       req.params.flagId,
       req.params.environmentId,
       req.validatedBody,
+      req.user.name,
     );
     if (!flag) return notFound(res);
     return res.status(200).json({ data: { flag } });

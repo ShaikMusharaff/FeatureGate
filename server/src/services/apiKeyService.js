@@ -1,8 +1,10 @@
 import mongoose from "mongoose";
+import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from "../constants/auditActions.js";
 import ApiKey from "../models/ApiKey.js";
 import Environment from "../models/Environment.js";
 import Project from "../models/Project.js";
 import { getApiKeyPrefix, generateApiKey, hashApiKey } from "../utils/apiKey.js";
+import { createAuditLog } from "./auditService.js";
 
 export class ApiKeyOperationError extends Error {
   constructor(message, status) {
@@ -39,7 +41,7 @@ async function ownedEnvironment(ownerId, projectId, environmentId, options = {})
   return environment ? { project, environment } : null;
 }
 
-export async function createEnvironmentApiKey(ownerId, projectId, environmentId, name) {
+export async function createEnvironmentApiKey(ownerId, projectId, environmentId, name, actorName) {
   const session = await mongoose.startSession();
   const plaintext = generateApiKey();
   try {
@@ -72,6 +74,26 @@ export async function createEnvironmentApiKey(ownerId, projectId, environmentId,
         }],
         { session },
       );
+      await createAuditLog({
+        projectId,
+        environmentId,
+        actorId: ownerId,
+        actorName,
+        action: AUDIT_ACTIONS.API_KEY_CREATED,
+        resourceType: AUDIT_RESOURCE_TYPES.API_KEY,
+        resourceId: apiKey._id,
+        resourceName: apiKey.name,
+        environmentName: environment.name,
+        previousValue: null,
+        newValue: {
+          name: apiKey.name,
+          prefix: apiKey.prefix,
+          environmentId: String(environment._id),
+          environmentName: environment.name,
+          createdAt: apiKey.createdAt,
+          status: "active",
+        },
+      }, session);
       created = apiKey;
     });
 
@@ -102,20 +124,72 @@ export async function listEnvironmentApiKeys(ownerId, projectId, environmentId) 
   return keys.map(serializeApiKey);
 }
 
-export async function revokeEnvironmentApiKey(ownerId, projectId, environmentId, keyId) {
-  if (!await ownedEnvironment(ownerId, projectId, environmentId)) return false;
-  const key = await ApiKey.findOneAndUpdate(
-    { _id: keyId, projectId, environmentId, revokedAt: null },
-    { $set: { revokedAt: new Date() } },
-    { new: true },
-  );
-  if (key) return true;
-  return Boolean(await ApiKey.exists({
-    _id: keyId,
-    projectId,
-    environmentId,
-    revokedAt: { $ne: null },
-  }));
+export async function revokeEnvironmentApiKey(ownerId, projectId, environmentId, keyId, actorName) {
+  const session = await mongoose.startSession();
+  try {
+    let result = false;
+    await session.withTransaction(async () => {
+      const owned = await ownedEnvironment(ownerId, projectId, environmentId, { session });
+      if (!owned) return;
+      const previous = await ApiKey.findOne(
+        { _id: keyId, projectId, environmentId },
+        null,
+        { session },
+      );
+      if (!previous) return;
+      if (previous.revokedAt) {
+        result = true;
+        return;
+      }
+
+      const revokedAt = new Date();
+      const key = await ApiKey.findOneAndUpdate(
+        { _id: keyId, projectId, environmentId, revokedAt: null },
+        { $set: { revokedAt } },
+        { new: true, session },
+      );
+      if (!key) return;
+      await createAuditLog({
+        projectId,
+        environmentId,
+        actorId: ownerId,
+        actorName,
+        action: AUDIT_ACTIONS.API_KEY_REVOKED,
+        resourceType: AUDIT_RESOURCE_TYPES.API_KEY,
+        resourceId: key._id,
+        resourceName: key.name,
+        environmentName: owned.environment.name,
+        previousValue: {
+          name: previous.name,
+          prefix: previous.prefix,
+          environmentId: String(environmentId),
+          environmentName: owned.environment.name,
+          status: "active",
+          revokedAt: null,
+        },
+        newValue: {
+          name: key.name,
+          prefix: key.prefix,
+          environmentId: String(environmentId),
+          environmentName: owned.environment.name,
+          status: "revoked",
+          revokedAt,
+        },
+      }, session);
+      result = true;
+    });
+    return result;
+  } catch (error) {
+    if (isUnsupportedTransaction(error)) {
+      throw new ApiKeyOperationError(
+        "API key revocation requires MongoDB transaction support",
+        503,
+      );
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
 }
 
 export async function authenticateApiKey(plaintext) {

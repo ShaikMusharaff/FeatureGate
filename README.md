@@ -1,6 +1,6 @@
 # FeatureGate
 
-FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the Phase 1 foundation, Phase 2 developer authentication, Phase 3 project/environment management, Phase 4 feature flag configuration management, and Phase 5 evaluation/API key management. Advanced targeting, audit logging, and an official SDK remain future work.
+FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the Phase 1 foundation, Phase 2 developer authentication, Phase 3 project/environment management, Phase 4 feature flag configuration management, Phase 5 evaluation/API key management, and Phase 6 management audit history. Advanced targeting and an official SDK remain out of scope for this MVP.
 
 ## Stack
 
@@ -55,6 +55,7 @@ FeatureGate is a dynamic feature-flag and release-management platform built incr
 - `GET /api/v1/projects/:projectId` — Returns one owned project and its environments; missing and foreign-owned resources return `404`.
 - `PATCH /api/v1/projects/:projectId` — Updates only `name` and/or `description`; rejects unknown fields and empty updates. The initial project key is immutable.
 - `DELETE /api/v1/projects/:projectId` — Transactionally deletes an owned project and its environments; returns `204`.
+- `GET /api/v1/projects/:projectId/audit-logs` — Returns authenticated, project-scoped management history. Supports `environmentId`, `action`, `resourceType`, `resourceId`, `startDate`, `endDate`, `page` (default 1), and `limit` (default 20, maximum 100). Results are newest-first with `{ logs, pagination }`; date filters are ISO timestamps.
 - `GET /api/v1/projects/:projectId/environments` — Lists the owned project’s environments in Development, Staging, Production order.
 - `POST /api/v1/projects/:projectId/flags` — Creates a project flag and initializes disabled, 0% configurations for each project environment. Example: `{ "name": "AI Career Chatbot", "key": "ai_career_chatbot", "description": "Career assistant" }`.
 - `GET /api/v1/projects/:projectId/flags` — Lists the project’s flags, newest first, including each environment configuration.
@@ -94,11 +95,14 @@ the compound `{ projectId, key }` index ensures default environment keys are
 unique within that project. Environment documents are separate so they can be
 referenced later by flags and environment-specific API keys.
 
-Creating or deleting a project and its environments runs in a MongoDB
-transaction. Feature flag creation and project deletion also use transactions:
+Creating, updating, and deleting a project and its environments runs in a
+MongoDB transaction. Feature-flag creation, metadata/configuration updates,
+deletion, and project deletion also use transactions:
 creating a flag first updates a coordination version on its parent project,
 which serializes flag creation against deletion of that same project. Project
-deletion then removes its flags, environments, and project in one transaction.
+deletion then removes its flags, environments, audit history, and project in
+one transaction. API-key creation/revocation and their audit records are also
+transactional.
 The MongoDB deployment must be a replica set or sharded cluster with
 transaction support (MongoDB Atlas supports this); a standalone MongoDB server
 receives an explicit HTTP 503 rather than risking a partial write.
@@ -125,6 +129,67 @@ Project reads and flag/environment writes constrain resources by their parent
 project and authenticated owner. Inaccessible projects or flags return `404`.
 Flag listing is currently unpaginated and intended for the assessment MVP;
 pagination may be needed as projects grow.
+
+## Audit History
+
+FeatureGate records append-only management events for project creation and
+metadata changes; feature-flag creation, metadata changes, environment
+configuration changes, and deletion; and API-key creation and revocation.
+Each event records the authenticated developer and safe resource snapshots.
+Configuration updates produce one event per request with only the changed
+fields. Meaningful no-op updates and repeated API-key revocation preserve their
+successful response behavior but do not add another change event. Feature
+evaluation, bulk evaluation, and the developer playground are read-only and
+are not audited.
+
+`GET /api/v1/projects/:projectId/audit-logs` requires the developer's JWT
+session; application API keys cannot retrieve history. All results are scoped
+to a project owned by the authenticated developer. Environment filters must
+refer to an environment in that project. Supported action filters are
+`PROJECT_CREATED`, `PROJECT_UPDATED`, `FLAG_CREATED`, `FLAG_UPDATED`,
+`FLAG_CONFIGURATION_UPDATED`, `FLAG_DELETED`, `API_KEY_CREATED`, and
+`API_KEY_REVOKED`; resource types are `PROJECT`, `FEATURE_FLAG`, and
+`API_KEY`. `startDate` and `endDate` accept ISO-8601 timestamps. Invalid IDs,
+filters, ranges, or pagination values are rejected. The response includes
+explicitly serialized safe snapshots and bounded offset pagination.
+
+The audit collection uses compound indexes on `{ projectId, createdAt: -1,
+_id: -1 }`, `{ projectId, environmentId, createdAt: -1 }`, and
+`{ projectId, resourceType, resourceId, createdAt: -1 }`. They support
+project-scoped chronological listing, environment filtering, and resource
+history lookups while preserving a stable timestamp tie-breaker. Each index
+improves the matching read pattern at the cost of additional index storage and
+write maintenance; no benchmarked performance claim is made. Offset pagination
+is bounded but can become less efficient at large offsets; cursor-based
+pagination is a possible future improvement.
+
+Each audit insert participates in the same MongoDB transaction as its
+management mutation. Project, feature-flag, and key mutations therefore fail
+if their audit insert fails; there is no non-atomic fallback. Transaction
+support requires a MongoDB replica set or sharded cluster. The transaction
+callback constructs event data from the state read inside the transaction;
+MongoDB driver transaction retry behavior lets conflicting updates re-read
+the latest state, so consecutive committed configuration changes have accurate
+before/after values.
+
+Deleting a feature flag retains its earlier events and appends `FLAG_DELETED`.
+Revoking an API key retains its events and appends `API_KEY_REVOKED`. For this
+assessment, permanently deleting a project deletes its audit history along
+with its flags, keys, environments, and project document in one transaction;
+there is intentionally no `PROJECT_DELETED` event that would immediately be
+removed. A production system might retain project-deletion activity in a
+separate organization-level or compliance audit store.
+
+Automated audit tests use mocked MongoDB sessions. They verify session use and
+failure handling but do not claim real replica-set concurrency testing or
+benchmarks.
+
+The application exposes no audit event creation, edit, or deletion API; history
+is append-only through the application. This is not cryptographically
+tamper-proof storage or a compliance certification: database administrators
+with sufficient privileges can still change stored records. Audit snapshots
+are allowlisted; API-key records include only safe metadata such as name,
+display prefix, environment, and status—never plaintext keys or hashes.
 
 ## Application API Keys and Evaluation
 
@@ -156,8 +221,9 @@ already authenticated while revocation commits may complete.
 
 Project deletion and API key creation both write a mutation version on the
 parent project in their MongoDB transactions. This serializes those competing
-operations; project deletion then removes API keys, flags, environments, and
-the project atomically. Transactions require a replica set or sharded cluster.
+operations; project deletion then removes API keys, flags, environments, audit
+history, and the project atomically. Transactions require a replica set or
+sharded cluster.
 
 ### Deterministic bucketing
 

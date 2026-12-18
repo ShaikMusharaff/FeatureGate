@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../app.js";
 import { config } from "../config/env.js";
 import ApiKey from "../models/ApiKey.js";
+import AuditLog from "../models/AuditLog.js";
 import Environment from "../models/Environment.js";
 import FeatureFlag from "../models/FeatureFlag.js";
 import Project from "../models/Project.js";
@@ -15,8 +16,10 @@ const ownerB = new mongoose.Types.ObjectId().toString();
 const csrfToken = "test-csrf-token";
 const projects = new Map();
 const environments = [];
+const auditLogs = [];
 let session;
 let failInsert = false;
+let failAuditInsert = false;
 
 function document(values) {
   const result = { ...values };
@@ -80,16 +83,20 @@ beforeEach(() => {
   projects.clear();
   environments.splice(0);
   failInsert = false;
+  failAuditInsert = false;
+  auditLogs.splice(0);
   session = {
     withTransaction: vi.fn(async (callback) => {
       const originalProjects = new Map(projects);
       const originalEnvironments = [...environments];
+      const originalAuditLogs = [...auditLogs];
       try {
         return await callback();
       } catch (error) {
         projects.clear();
         for (const [id, project] of originalProjects) projects.set(id, project);
         environments.splice(0, environments.length, ...originalEnvironments);
+        auditLogs.splice(0, auditLogs.length, ...originalAuditLogs);
         throw error;
       }
     }),
@@ -126,6 +133,56 @@ beforeEach(() => {
     environments.push(...created);
     return created;
   });
+  vi.spyOn(AuditLog, "create").mockImplementation(async ([values]) => {
+    if (failAuditInsert) throw new Error("audit insert failed");
+    const created = document({ ...values, _id: new mongoose.Types.ObjectId(), createdAt: new Date() });
+    auditLogs.push(created);
+    return [created];
+  });
+  vi.spyOn(AuditLog, "deleteMany").mockImplementation(async (filter) => {
+    const before = auditLogs.length;
+    for (let index = auditLogs.length - 1; index >= 0; index -= 1) {
+      if (auditLogs[index].projectId.toString() === String(filter.projectId)) auditLogs.splice(index, 1);
+    }
+    return { deletedCount: before - auditLogs.length };
+  });
+  vi.spyOn(AuditLog, "find").mockImplementation((filter) => {
+    let matching = auditLogs.filter((log) => Object.entries(filter).every(([key, value]) => {
+      if (key === "createdAt") {
+        return (!value.$gte || log.createdAt >= value.$gte) &&
+          (!value.$lte || log.createdAt <= value.$lte);
+      }
+      return String(log[key]) === String(value);
+    }));
+    return {
+      sort() {
+        matching = [...matching].sort((a, b) =>
+          b.createdAt - a.createdAt || String(b._id).localeCompare(String(a._id)),
+        );
+        return this;
+      },
+      skip(value) {
+        this.offset = value;
+        return this;
+      },
+      limit(value) {
+        this.limitValue = value;
+        return this;
+      },
+      async lean() {
+        return matching.slice(this.offset ?? 0, (this.offset ?? 0) + this.limitValue);
+      },
+    };
+  });
+  vi.spyOn(AuditLog, "countDocuments").mockImplementation(async (filter) =>
+    auditLogs.filter((log) => Object.entries(filter).every(([key, value]) => {
+      if (key === "createdAt") {
+        return (!value.$gte || log.createdAt >= value.$gte) &&
+          (!value.$lte || log.createdAt <= value.$lte);
+      }
+      return String(log[key]) === String(value);
+    })).length,
+  );
   vi.spyOn(Project, "find").mockImplementation((filter) => ({
     sort: vi.fn(async () => Array.from(projects.values())
       .filter((project) => project.ownerId.toString() === String(filter.ownerId))
@@ -169,6 +226,12 @@ beforeEach(() => {
     }
     return { deletedCount: before - environments.length };
   });
+  vi.spyOn(Environment, "exists").mockImplementation(async (filter) =>
+    environments.some((environment) =>
+      environment._id.toString() === String(filter._id) &&
+      environment.projectId.toString() === String(filter.projectId),
+    ) ? { _id: filter._id } : null,
+  );
   vi.spyOn(FeatureFlag, "deleteMany").mockResolvedValue({ deletedCount: 0 });
   vi.spyOn(ApiKey, "deleteMany").mockResolvedValue({ deletedCount: 0 });
 });
@@ -196,6 +259,19 @@ describe("project and environment API", () => {
     expect(response.body.data.project.ownerId.toString()).toBe(ownerA);
     expect(session.withTransaction).toHaveBeenCalledOnce();
     expect(Environment.insertMany).toHaveBeenCalledOnce();
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toMatchObject({
+      action: "PROJECT_CREATED",
+      actorName: "Test Developer",
+      newValue: {
+        name: "JobNest",
+        key: "jobnest",
+        environments: expect.arrayContaining([
+          expect.objectContaining({ name: "Development", key: "development" }),
+        ]),
+      },
+    });
+    expect(auditLogs[0].actorId.toString()).toBe(ownerA);
   });
 
   it("requires authentication and rejects client-supplied ownership", async () => {
@@ -229,6 +305,16 @@ describe("project and environment API", () => {
       name: "Renamed Project",
       key: "original-name",
     });
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toMatchObject({
+      action: "PROJECT_UPDATED",
+      previousValue: { name: "Original Name" },
+      newValue: { name: "Renamed Project" },
+      changedFields: ["name"],
+    });
+    await writeRequest("patch", `/api/v1/projects/${project._id}`)
+      .send({ name: "Renamed Project" });
+    expect(auditLogs).toHaveLength(1);
 
     expect((await writeRequest("patch", `/api/v1/projects/${project._id}`)
       .send({ key: "changed-key" })).status).toBe(400);
@@ -283,6 +369,11 @@ describe("project and environment API", () => {
       environment.projectId.toString() === foreign._id.toString(),
     )).toBe(true);
     expect(session.withTransaction).toHaveBeenCalledOnce();
+    expect(AuditLog.deleteMany).toHaveBeenCalledWith(
+      { projectId: owned._id.toString() },
+      expect.objectContaining({ session }),
+    );
+    expect(auditLogs).toHaveLength(0);
   });
 
   it("returns environments only for an owned project in the default order", async () => {
@@ -326,5 +417,110 @@ describe("project and environment API", () => {
     expect(response.status).toBe(500);
     expect(projects.size).toBe(0);
     expect(environments).toHaveLength(0);
+  });
+
+  it("rolls back project and environments when audit insertion fails", async () => {
+    failAuditInsert = true;
+    const response = await writeRequest("post", "/api/v1/projects")
+      .send({ name: "Audit Failure" });
+    expect(response.status).toBe(500);
+    expect(projects.size).toBe(0);
+    expect(environments).toHaveLength(0);
+    expect(auditLogs).toHaveLength(0);
+  });
+
+  it("returns authenticated project-scoped audit history with bounded pagination", async () => {
+    const project = seedProject();
+    const foreign = seedProject({ ownerId: ownerB, key: "foreign" });
+    seedEnvironments(project._id);
+    seedEnvironments(foreign._id);
+    const development = environments.find((environment) =>
+      environment.projectId.toString() === project._id.toString() &&
+      environment.key === "development",
+    );
+    const now = new Date();
+    auditLogs.push(
+      document({
+        _id: new mongoose.Types.ObjectId(),
+        projectId: project._id,
+        environmentId: development._id,
+        actorName: "Developer",
+        action: "FLAG_UPDATED",
+        resourceType: "FEATURE_FLAG",
+        resourceId: new mongoose.Types.ObjectId(),
+        resourceName: "Chatbot",
+        resourceKey: "chatbot",
+        environmentName: "Development",
+        previousValue: { name: "Old" },
+        newValue: { name: "New" },
+        changedFields: ["name"],
+        createdAt: new Date(now.getTime() - 1000),
+      }),
+      document({
+        _id: new mongoose.Types.ObjectId(),
+        projectId: project._id,
+        environmentId: null,
+        actorName: "Developer",
+        action: "PROJECT_UPDATED",
+        resourceType: "PROJECT",
+        resourceId: project._id,
+        resourceName: "Other Project",
+        resourceKey: "other-project",
+        environmentName: null,
+        previousValue: { description: "" },
+        newValue: { description: "Changed" },
+        changedFields: ["description"],
+        createdAt: now,
+      }),
+      document({
+        _id: new mongoose.Types.ObjectId(),
+        projectId: foreign._id,
+        environmentId: null,
+        actorName: "Other Developer",
+        action: "PROJECT_UPDATED",
+        resourceType: "PROJECT",
+        resourceId: foreign._id,
+        resourceName: "Foreign",
+        resourceKey: "foreign",
+        environmentName: null,
+        previousValue: null,
+        newValue: { name: "Foreign" },
+        changedFields: ["name"],
+        createdAt: now,
+      }),
+    );
+
+    const firstPage = await request(app)
+      .get(`/api/v1/projects/${project._id}/audit-logs?page=1&limit=1`)
+      .set("Cookie", authCookie());
+    expect(firstPage.status).toBe(200);
+    expect(firstPage.body.data.logs).toHaveLength(1);
+    expect(firstPage.body.data.logs[0].action).toBe("PROJECT_UPDATED");
+    expect(firstPage.body.data.pagination).toMatchObject({
+      page: 1,
+      limit: 1,
+      total: 2,
+      totalPages: 2,
+    });
+
+    const environmentPage = await request(app)
+      .get(`/api/v1/projects/${project._id}/audit-logs?environmentId=${development._id}`)
+      .set("Cookie", authCookie());
+    expect(environmentPage.status).toBe(200);
+    expect(environmentPage.body.data.logs.map(({ action }) => action)).toEqual(["FLAG_UPDATED"]);
+
+    expect((await request(app)
+      .get(`/api/v1/projects/${foreign._id}/audit-logs`)
+      .set("Cookie", authCookie())).status).toBe(404);
+    expect((await request(app)
+      .get(`/api/v1/projects/${project._id}/audit-logs?environmentId=${new mongoose.Types.ObjectId()}`)
+      .set("Cookie", authCookie())).status).toBe(400);
+    expect((await request(app)
+      .get(`/api/v1/projects/${project._id}/audit-logs?limit=101`)
+      .set("Cookie", authCookie())).status).toBe(400);
+    expect((await request(app)
+      .get(`/api/v1/projects/${project._id}/audit-logs?action=NOT_AN_ACTION`)
+      .set("Cookie", authCookie())).status).toBe(400);
+    expect((await request(app).get(`/api/v1/projects/${project._id}/audit-logs`)).status).toBe(401);
   });
 });

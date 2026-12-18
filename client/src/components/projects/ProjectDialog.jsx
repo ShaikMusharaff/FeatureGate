@@ -56,7 +56,7 @@ export default function ProjectDialog({ mode, project, onClose, onSaved, onDelet
         await onSaved();
       } else {
         await deleteProject(project._id);
-        toast.success("Project and its environments deleted.");
+        toast.success("Project, environments, and audit history deleted.");
         await onDeleted();
       }
       onClose();
@@ -84,7 +84,7 @@ export default function ProjectDialog({ mode, project, onClose, onSaved, onDelet
           <div>
             <h2 id="project-dialog-title" className="text-xl font-semibold text-white">{title}</h2>
             <p className="mt-1 text-sm text-slate-400">
-              {isDelete ? "This permanently removes the project and its environments." : "Project keys are generated once and cannot be changed."}
+              {isDelete ? "This permanently removes the project, its environments, API keys, feature flags, and all audit history." : "Project keys are generated once and cannot be changed."}
             </p>
           </div>
           <button type="button" onClick={onClose} disabled={submitting} aria-label="Close dialog" className="rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-50">

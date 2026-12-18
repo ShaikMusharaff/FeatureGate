@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../app.js";
 import { config } from "../config/env.js";
 import ApiKey from "../models/ApiKey.js";
+import AuditLog from "../models/AuditLog.js";
 import Environment from "../models/Environment.js";
 import FeatureFlag from "../models/FeatureFlag.js";
 import Project from "../models/Project.js";
@@ -16,10 +17,12 @@ const csrfToken = "test-csrf-token";
 const projects = new Map();
 const environments = [];
 const flags = new Map();
+const auditLogs = [];
 const projectId = new mongoose.Types.ObjectId().toString();
 let session;
 let failFlagCreate = false;
 let failFlagDelete = false;
+let failAuditInsert = false;
 
 function document(values) {
   const result = { ...values };
@@ -106,8 +109,10 @@ beforeEach(() => {
   projects.clear();
   environments.splice(0);
   flags.clear();
+  auditLogs.splice(0);
   failFlagCreate = false;
   failFlagDelete = false;
+  failAuditInsert = false;
   seedProject();
   seedEnvironments();
   seedProject(new mongoose.Types.ObjectId().toString(), ownerB);
@@ -122,6 +127,7 @@ beforeEach(() => {
       );
       const originalEnvironments = [...environments];
       const originalFlags = new Map(flags);
+      const originalAuditLogs = [...auditLogs];
       try {
         return await callback();
       } catch (error) {
@@ -133,6 +139,7 @@ beforeEach(() => {
         environments.splice(0, environments.length, ...originalEnvironments);
         flags.clear();
         for (const [id, flag] of originalFlags) flags.set(id, flag);
+        auditLogs.splice(0, auditLogs.length, ...originalAuditLogs);
         throw error;
       }
     }),
@@ -146,6 +153,19 @@ beforeEach(() => {
     email: "developer@example.test",
     createdAt: new Date(),
   }));
+  vi.spyOn(AuditLog, "create").mockImplementation(async ([values]) => {
+    if (failAuditInsert) throw new Error("audit insert failed");
+    const created = document({ ...values, _id: new mongoose.Types.ObjectId(), createdAt: new Date() });
+    auditLogs.push(created);
+    return [created];
+  });
+  vi.spyOn(AuditLog, "deleteMany").mockImplementation(async (filter) => {
+    const before = auditLogs.length;
+    for (let index = auditLogs.length - 1; index >= 0; index -= 1) {
+      if (auditLogs[index].projectId.toString() === String(filter.projectId)) auditLogs.splice(index, 1);
+    }
+    return { deletedCount: before - auditLogs.length };
+  });
   vi.spyOn(Project, "findOne").mockImplementation(async (filter) => {
     const project = projects.get(String(filter._id));
     return project && project.ownerId.toString() === String(filter.ownerId) ? project : null;
@@ -153,7 +173,9 @@ beforeEach(() => {
   vi.spyOn(Project, "findOneAndUpdate").mockImplementation(async (filter, update) => {
     const project = projects.get(String(filter._id));
     if (!project || project.ownerId.toString() !== String(filter.ownerId)) return null;
-    project.flagMutationVersion += update.$inc.flagMutationVersion;
+    if (update.$inc?.flagMutationVersion) {
+      project.flagMutationVersion += update.$inc.flagMutationVersion;
+    }
     return project;
   });
   vi.spyOn(Environment, "find").mockImplementation((filter) => {
@@ -168,6 +190,12 @@ beforeEach(() => {
       environment.projectId.toString() === String(filter.projectId),
     ) ? { _id: filter._id } : null,
   );
+  vi.spyOn(Environment, "findOne").mockImplementation((filter) => asQuery(
+    environments.find((environment) =>
+      environment._id.toString() === String(filter._id) &&
+      environment.projectId.toString() === String(filter.projectId),
+    ) ?? null,
+  ));
   vi.spyOn(FeatureFlag, "create").mockImplementation(async ([values]) => {
     if (failFlagCreate) throw new Error("flag insert failed");
     const duplicate = Array.from(flags.values()).some(
@@ -268,6 +296,18 @@ describe("feature flag API", () => {
       { $inc: { flagMutationVersion: 1 } },
       expect.objectContaining({ session }),
     );
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toMatchObject({
+      action: "FLAG_CREATED",
+      actorName: "Test Developer",
+      resourceName: "AI Career Chatbot",
+      newValue: {
+        key: "ai_career_chatbot",
+        configurations: expect.arrayContaining([
+          expect.objectContaining({ environmentName: "Development", enabled: false }),
+        ]),
+      },
+    });
   });
 
   it("allows custom keys and rejects duplicate keys in the same project", async () => {
@@ -331,6 +371,15 @@ describe("feature flag API", () => {
       .send({ name: "New name", description: "Updated" });
     expect(response.status).toBe(200);
     expect(response.body.data.flag).toMatchObject({ name: "New name", key: "chatbot" });
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toMatchObject({
+      action: "FLAG_UPDATED",
+      previousValue: { name: "Career Chatbot", description: "AI career assistant" },
+      newValue: { name: "New name", description: "Updated" },
+    });
+    await writeRequest("patch", `/api/v1/projects/${projectId}/flags/${flag._id}`)
+      .send({ name: "New name", description: "Updated" });
+    expect(auditLogs).toHaveLength(1);
     expect((await writeRequest("patch", `/api/v1/projects/${projectId}/flags/${flag._id}`)
       .send({ key: "other_key" })).status).toBe(400);
     expect((await writeRequest("patch", `/api/v1/projects/${projectId}/flags/${flag._id}`)
@@ -351,6 +400,19 @@ describe("feature flag API", () => {
       expect.objectContaining({ enabled: false, rolloutPercentage: 0 }),
       expect.objectContaining({ enabled: false, rolloutPercentage: 0 }),
     ]);
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toMatchObject({
+      action: "FLAG_CONFIGURATION_UPDATED",
+      environmentName: "Development",
+      previousValue: { enabled: false, rolloutPercentage: 0 },
+      newValue: { enabled: true, rolloutPercentage: 25 },
+      changedFields: ["enabled", "rolloutPercentage"],
+    });
+    await writeRequest(
+      "patch",
+      `/api/v1/projects/${projectId}/flags/${flag._id}/environments/${development.environmentId}`,
+    ).send({ enabled: true, rolloutPercentage: 25 });
+    expect(auditLogs).toHaveLength(1);
     expect(FeatureFlag.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ "configurations.environmentId": development.environmentId.toString() }),
       { $set: expect.objectContaining({
@@ -370,6 +432,22 @@ describe("feature flag API", () => {
       .toMatchObject({ enabled: false, rolloutPercentage: 25 });
     expect(staging.rolloutPercentage).toBe(0);
     expect(production.rolloutPercentage).toBe(0);
+    expect(auditLogs).toHaveLength(2);
+  });
+
+  it("records each persisted configuration transition from the preceding state", async () => {
+    const flag = seedFlag();
+    const development = flag.configurations[0];
+    const path = `/api/v1/projects/${projectId}/flags/${flag._id}/environments/${development.environmentId}`;
+
+    await writeRequest("patch", path).send({ rolloutPercentage: 25 });
+    await writeRequest("patch", path).send({ rolloutPercentage: 50 });
+    await writeRequest("patch", path).send({ rolloutPercentage: 75 });
+
+    expect(auditLogs.map(({ previousValue, newValue }) => [
+      previousValue.rolloutPercentage,
+      newValue.rolloutPercentage,
+    ])).toEqual([[0, 25], [25, 50], [50, 75]]);
   });
 
   it("rejects invalid configuration values, empty updates, and environments from another project", async () => {
@@ -397,6 +475,9 @@ describe("feature flag API", () => {
     expect((await writeRequest("delete", `/api/v1/projects/${projectId}/flags/${own._id}`)).status).toBe(204);
     expect(flags.has(own._id.toString())).toBe(false);
     expect(flags.has(foreign._id.toString())).toBe(true);
+    expect(auditLogs.some(({ action, resourceId }) =>
+      action === "FLAG_DELETED" && String(resourceId) === String(own._id),
+    )).toBe(true);
   });
 
   it("cascades project deletion to only its flags and environments in the same transaction", async () => {
@@ -442,5 +523,15 @@ describe("feature flag API", () => {
     expect(response.status).toBe(500);
     expect(flags.size).toBe(0);
     expect(projects.get(projectId).flagMutationVersion).toBe(0);
+  });
+
+  it("rolls back flag creation when audit insertion fails", async () => {
+    failAuditInsert = true;
+    const response = await writeRequest("post", `/api/v1/projects/${projectId}/flags`)
+      .send({ name: "Audit Failure" });
+    expect(response.status).toBe(500);
+    expect(flags.size).toBe(0);
+    expect(projects.get(projectId).flagMutationVersion).toBe(0);
+    expect(auditLogs).toHaveLength(0);
   });
 });

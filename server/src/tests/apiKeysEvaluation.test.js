@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../app.js";
 import { config } from "../config/env.js";
 import ApiKey from "../models/ApiKey.js";
+import AuditLog from "../models/AuditLog.js";
 import Environment from "../models/Environment.js";
 import FeatureFlag from "../models/FeatureFlag.js";
 import Project from "../models/Project.js";
@@ -19,6 +20,7 @@ const environmentId = new mongoose.Types.ObjectId().toString();
 const otherEnvironmentId = new mongoose.Types.ObjectId().toString();
 const csrfToken = "test-csrf-token";
 const keys = new Map();
+const auditLogs = [];
 const flags = [
   {
     _id: new mongoose.Types.ObjectId(),
@@ -101,6 +103,7 @@ function storedKey(apiKey, { revokedAt = null, project = projectId, environment 
 
 beforeEach(() => {
   keys.clear();
+  auditLogs.splice(0);
   projectOwned = true;
   failEvaluationQuery = false;
   session = {
@@ -113,6 +116,11 @@ beforeEach(() => {
     name: "Developer",
     email: "developer@example.test",
   }));
+  vi.spyOn(AuditLog, "create").mockImplementation(async ([values]) => {
+    const record = document({ ...values, _id: new mongoose.Types.ObjectId(), createdAt: new Date() });
+    auditLogs.push(record);
+    return [record];
+  });
   vi.spyOn(Project, "findOne").mockImplementation(async (filter) =>
     String(filter._id) === projectId && String(filter.ownerId) === ownerId && projectOwned
       ? { _id: new mongoose.Types.ObjectId(projectId) }
@@ -128,7 +136,11 @@ beforeEach(() => {
   );
   vi.spyOn(Environment, "findOne").mockImplementation((filter) => query(
     String(filter._id) === environmentId && String(filter.projectId) === projectId
-      ? { _id: new mongoose.Types.ObjectId(environmentId), projectId: new mongoose.Types.ObjectId(projectId) }
+      ? {
+          _id: new mongoose.Types.ObjectId(environmentId),
+          projectId: new mongoose.Types.ObjectId(projectId),
+          name: "Production",
+        }
       : null,
   ));
   vi.spyOn(Environment, "exists").mockImplementation(async ({ _id, projectId: parentId }) =>
@@ -146,11 +158,12 @@ beforeEach(() => {
     keys.set(record.keyHash, record);
     return [record];
   });
-  vi.spyOn(ApiKey, "findOne").mockImplementation((filter) => query(
-    keys.get(filter.keyHash) && keys.get(filter.keyHash).revokedAt === null
+  vi.spyOn(ApiKey, "findOne").mockImplementation((filter) => {
+    const record = filter.keyHash
       ? keys.get(filter.keyHash)
-      : null,
-  ));
+      : Array.from(keys.values()).find((key) => key._id.toString() === String(filter._id));
+    return query(filter.keyHash && record?.revokedAt !== null ? null : record ?? null);
+  });
   vi.spyOn(ApiKey, "find").mockImplementation((filter) => {
     const matching = Array.from(keys.values()).filter((key) =>
       key.projectId.toString() === String(filter.projectId) &&
@@ -229,6 +242,20 @@ describe("environment API keys and evaluation endpoints", () => {
     expect(stored).toBeDefined();
     expect(stored).not.toHaveProperty("apiKey");
     expect(stored.keyHash).toBe(hashApiKey(secret));
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toMatchObject({
+      action: "API_KEY_CREATED",
+      actorName: "Developer",
+      resourceName: "JobNest backend",
+      environmentName: "Production",
+      newValue: {
+        name: "JobNest backend",
+        prefix: secret.slice(0, 16),
+        status: "active",
+      },
+    });
+    expect(JSON.stringify(auditLogs[0])).not.toContain(secret);
+    expect(JSON.stringify(auditLogs[0])).not.toContain(stored.keyHash);
     const listing = await request(app)
       .get(`/api/v1/projects/${projectId}/environments/${environmentId}/api-keys`)
       .set("Cookie", developerCookie());
@@ -261,9 +288,16 @@ describe("environment API keys and evaluation endpoints", () => {
     const stored = storedKey(key);
     const path = `/api/v1/projects/${projectId}/environments/${environmentId}/api-keys/${stored._id}`;
     expect((await developerWrite("delete", path)).status).toBe(200);
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toMatchObject({
+      action: "API_KEY_REVOKED",
+      previousValue: { status: "active", prefix: stored.prefix },
+      newValue: { status: "revoked" },
+    });
     const revokedAt = stored.revokedAt;
     expect((await developerWrite("delete", path)).status).toBe(200);
     expect(stored.revokedAt).toEqual(revokedAt);
+    expect(auditLogs).toHaveLength(1);
     expect((await externalWrite("post", "/api/v1/evaluate", key)
       .send({ flagKey: "career_chatbot", userId: "user-1" })).status).toBe(401);
   });
@@ -295,6 +329,7 @@ describe("environment API keys and evaluation endpoints", () => {
       data: { flagKey: "career_chatbot", enabled: true, reason: "FULL_ROLLOUT" },
     });
     expect(JSON.stringify(response.body)).not.toContain(otherEnvironmentId);
+    expect(auditLogs).toHaveLength(0);
     const missing = await externalWrite("post", "/api/v1/evaluate", key)
       .send({ flagKey: "does_not_exist", userId: "external-user" });
     expect(missing.body.data).toMatchObject({ enabled: false, reason: "FLAG_NOT_FOUND" });
@@ -338,6 +373,7 @@ describe("environment API keys and evaluation endpoints", () => {
       flags: { resume_analyzer: false, missing_flag: false },
       reasons: { resume_analyzer: "FLAG_DISABLED", missing_flag: "FLAG_NOT_FOUND" },
     });
+    expect(auditLogs).toHaveLength(0);
   });
 
   it("protects the developer playground with JWT and CSRF and uses the shared decision", async () => {

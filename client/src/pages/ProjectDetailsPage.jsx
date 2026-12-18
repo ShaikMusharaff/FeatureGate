@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarDays, Code2, Loader2, ServerCrash } from "lucide-react";
+import { ArrowLeft, CalendarDays, Code2, History, Loader2, ServerCrash } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import ProjectDialog from "../components/projects/ProjectDialog.jsx";
 import EnvironmentSelector from "../components/projects/EnvironmentSelector.jsx";
@@ -7,6 +7,7 @@ import FeatureFlagDashboard from "../components/flags/FeatureFlagDashboard.jsx";
 import ApiKeysPanel from "../components/evaluation/ApiKeysPanel.jsx";
 import EvaluationPlayground from "../components/evaluation/EvaluationPlayground.jsx";
 import IntegrationGuide from "../components/evaluation/IntegrationGuide.jsx";
+import AuditHistory from "../components/audit/AuditHistory.jsx";
 import { extractApiError } from "../lib/api.js";
 import { fetchProject } from "../services/projectService.js";
 
@@ -52,7 +53,11 @@ export default function ProjectDetailsPage() {
 
   useEffect(() => {
     if (orderedEnvironments.length > 0 && selectedEnvironment !== requestedEnvironment) {
-      setSearchParams({ environment: selectedEnvironment }, { replace: true });
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current);
+        next.set("environment", selectedEnvironment);
+        return next;
+      }, { replace: true });
     }
   }, [orderedEnvironments, requestedEnvironment, selectedEnvironment, setSearchParams]);
 
@@ -74,6 +79,26 @@ export default function ProjectDetailsPage() {
   }
 
   const selected = orderedEnvironments.find(({ key }) => key === selectedEnvironment);
+  const activeTab = searchParams.get("view") === "activity" ? "activity" : "overview";
+
+  function showActivity(resourceId = "") {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set("view", "activity");
+      if (resourceId) next.set("resourceId", String(resourceId));
+      else next.delete("resourceId");
+      return next;
+    });
+  }
+
+  function showOverview() {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("view");
+      next.delete("resourceId");
+      return next;
+    });
+  }
 
   return (
     <section className="mx-auto max-w-6xl px-5 py-10 sm:px-6 sm:py-12">
@@ -97,6 +122,25 @@ export default function ProjectDetailsPage() {
       <p className="mt-5 max-w-3xl text-sm leading-6 text-slate-400">{project.description || "No description provided."}</p>
       <p className="mt-3 inline-flex items-center gap-2 text-xs text-slate-500"><CalendarDays className="h-3.5 w-3.5" /> Created {new Date(project.createdAt).toLocaleDateString()}</p>
 
+      <nav aria-label="Project sections" className="mt-7 flex gap-2 border-b border-slate-800">
+        <button type="button" aria-current={activeTab === "overview" ? "page" : undefined} onClick={showOverview} className={`border-b-2 px-3 py-2 text-sm font-medium ${activeTab === "overview" ? "border-indigo-400 text-white" : "border-transparent text-slate-400 hover:text-white"}`}>Overview</button>
+        <button type="button" aria-current={activeTab === "activity" ? "page" : undefined} onClick={() => showActivity()} className={`inline-flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium ${activeTab === "activity" ? "border-indigo-400 text-white" : "border-transparent text-slate-400 hover:text-white"}`}>
+          <History className="h-4 w-4" /> Activity history
+        </button>
+      </nav>
+
+      {activeTab === "activity" && (
+        <AuditHistory
+          key={`${projectId}-${searchParams.get("resourceId") ?? ""}`}
+          projectId={projectId}
+          environments={orderedEnvironments}
+          resourceId={searchParams.get("resourceId") ?? ""}
+          onClearResourceFilter={showActivity}
+        />
+      )}
+
+      {activeTab === "overview" && (
+      <>
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-5">
@@ -129,11 +173,17 @@ export default function ProjectDetailsPage() {
 
       {selected && (
         <>
-          <FeatureFlagDashboard projectId={projectId} environment={selected} />
+          <FeatureFlagDashboard
+            projectId={projectId}
+            environment={selected}
+            onViewHistory={(flag) => showActivity(flag._id)}
+          />
           <ApiKeysPanel key={selected._id} projectId={projectId} environment={selected} />
           <EvaluationPlayground key={selected._id} projectId={projectId} environment={selected} />
           <IntegrationGuide />
         </>
+      )}
+      </>
       )}
 
       {dialog && (

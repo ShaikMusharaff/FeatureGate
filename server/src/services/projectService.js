@@ -1,8 +1,11 @@
 import mongoose from "mongoose";
+import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from "../constants/auditActions.js";
+import AuditLog from "../models/AuditLog.js";
 import Environment from "../models/Environment.js";
 import FeatureFlag from "../models/FeatureFlag.js";
 import ApiKey from "../models/ApiKey.js";
 import Project from "../models/Project.js";
+import { createAuditLog } from "./auditService.js";
 
 const DEFAULT_ENVIRONMENTS = [
   { name: "Development", key: "development" },
@@ -91,7 +94,7 @@ async function getEnvironmentsByProjectIds(projectIds) {
   return grouped;
 }
 
-export async function createProject({ ownerId, name, description }) {
+export async function createProject({ ownerId, actorName, name, description }) {
   const key = projectKeyFromName(name);
 
   return withTransaction(async (session) => {
@@ -106,6 +109,28 @@ export async function createProject({ ownerId, name, description }) {
       })),
       { session, ordered: true },
     );
+
+    await createAuditLog({
+      projectId: project._id,
+      actorId: ownerId,
+      actorName,
+      action: AUDIT_ACTIONS.PROJECT_CREATED,
+      resourceType: AUDIT_RESOURCE_TYPES.PROJECT,
+      resourceId: project._id,
+      resourceName: project.name,
+      resourceKey: project.key,
+      previousValue: null,
+      newValue: {
+        name: project.name,
+        key: project.key,
+        description: project.description,
+        environments: environments.map((environment) => ({
+          id: String(environment._id),
+          name: environment.name,
+          key: environment.key,
+        })),
+      },
+    }, session);
 
     return {
       ...toPlain(project),
@@ -140,22 +165,51 @@ export async function getOwnedProject(ownerId, projectId) {
   };
 }
 
-export async function updateOwnedProject(ownerId, projectId, updates) {
-  const project = await Project.findOneAndUpdate(
-    { _id: projectId, ownerId },
-    { $set: updates },
-    { new: true, runValidators: true },
-  );
-  if (!project) return null;
+export async function updateOwnedProject(ownerId, projectId, updates, actorName) {
+  return withTransaction(async (session) => {
+    const previous = await Project.findOne({ _id: projectId, ownerId }, null, { session });
+    if (!previous) return null;
 
-  const environments = await Environment.find({ projectId });
-  const order = new Map(DEFAULT_ENVIRONMENTS.map(({ key }, index) => [key, index]));
-  environments.sort((a, b) => order.get(a.key) - order.get(b.key));
+    const changed = Object.fromEntries(
+      Object.entries(updates).filter(([field, value]) => previous[field] !== value),
+    );
+    let project = previous;
+    if (Object.keys(changed).length > 0) {
+      const previousValue = Object.fromEntries(
+        Object.keys(changed).map((field) => [field, previous[field]]),
+      );
+      project = await Project.findOneAndUpdate(
+        { _id: projectId, ownerId },
+        { $set: changed },
+        { new: true, runValidators: true, session },
+      );
+      if (!project) return null;
 
-  return {
-    ...toPlain(project),
-    environments: environments.map(toPlain),
-  };
+      const newValue = Object.fromEntries(
+        Object.keys(changed).map((field) => [field, project[field]]),
+      );
+      await createAuditLog({
+        projectId: project._id,
+        actorId: ownerId,
+        actorName,
+        action: AUDIT_ACTIONS.PROJECT_UPDATED,
+        resourceType: AUDIT_RESOURCE_TYPES.PROJECT,
+        resourceId: project._id,
+        resourceName: project.name,
+        resourceKey: project.key,
+        previousValue,
+        newValue,
+      }, session);
+    }
+
+    const environments = await Environment.find({ projectId }, null, { session });
+    const order = new Map(DEFAULT_ENVIRONMENTS.map(({ key }, index) => [key, index]));
+    environments.sort((a, b) => order.get(a.key) - order.get(b.key));
+    return {
+      ...toPlain(project),
+      environments: environments.map(toPlain),
+    };
+  });
 }
 
 export async function deleteOwnedProject(ownerId, projectId) {
@@ -169,6 +223,7 @@ export async function deleteOwnedProject(ownerId, projectId) {
     await ApiKey.deleteMany({ projectId }, { session });
     await FeatureFlag.deleteMany({ projectId }, { session });
     await Environment.deleteMany({ projectId }, { session });
+    await AuditLog.deleteMany({ projectId }, { session });
     return true;
   });
 }

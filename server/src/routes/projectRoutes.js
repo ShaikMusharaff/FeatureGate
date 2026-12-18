@@ -12,6 +12,7 @@ import { requireCsrfToken, requireTrustedOrigin } from "../middleware/csrfProtec
 import { validateBody } from "../middleware/validateBody.js";
 import { createProjectSchema, updateProjectSchema } from "../validators/projectSchemas.js";
 import apiKeyRoutes from "./apiKeyRoutes.js";
+import auditRoutes from "./auditRoutes.js";
 import featureFlagRoutes from "./featureFlagRoutes.js";
 import playgroundRoutes from "./playgroundRoutes.js";
 
@@ -21,6 +22,7 @@ router.use(requireAuth);
 router.use("/:projectId/environments/:environmentId/api-keys", apiKeyRoutes);
 router.use("/:projectId/environments/:environmentId", playgroundRoutes);
 router.use("/:projectId/flags", featureFlagRoutes);
+router.use("/:projectId/audit-logs", auditRoutes);
 router.get("/", getProjects);
 router.post("/", requireTrustedOrigin, requireCsrfToken, validateBody(createProjectSchema), createProject);
 router.get("/:projectId/environments", getProjectEnvironments);

@@ -16,6 +16,7 @@ export async function createProject(req, res, next) {
   try {
     const project = await createProjectService({
       ownerId: req.user.id,
+      actorName: req.user.name,
       ...req.validatedBody,
     });
     return res.status(201).json({ data: { project } });
@@ -51,6 +52,7 @@ export async function updateProject(req, res, next) {
       req.user.id,
       req.params.projectId,
       req.validatedBody,
+      req.user.name,
     );
     if (!project) return res.status(404).json({ error: { message: "Project not found" } });
     return res.status(200).json({ data: { project } });
