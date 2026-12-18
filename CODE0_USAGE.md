@@ -1,23 +1,22 @@
 # Code0 Usage Log
 
-This file records the actual AI/agent tool artifacts present in the repository for FeatureGate.
+This file records the `.code0/tasks/` task artifacts present in the FeatureGate repository and the implementation/verification work completed across phases.
 
-## Recorded Code0 Task Artifacts
+## Recorded `.code0/tasks/` Artifacts
 
-1. **`.code0/tasks/6b23826a86ad9a17e291ae18.md`**
-   - Scope: Initial workspace inspection and Phase 1 foundation scaffold (`feat: initialize FeatureGate MERN application foundation`, commit `fe7855c`).
-   - Status in file: `[ ] Building the FeatureGate Phase 1 foundation`.
+1. **`.code0/tasks/6b23826a86ad9a17e291ae18.md`** — Phase 1 foundation scaffold and workspace setup.
+2. **`.code0/tasks/6b23a5bdad5632a2415f7c6b.md`** — Phase 2 developer authentication backend and frontend integration.
+3. **`.code0/tasks/6b23e91286ad9a17e291f4a1.md`** — Incremental roadmap task artifact.
+4. **`.code0/tasks/6b23ec867db42e8b273a72de.md`** — Incremental roadmap task artifact.
+5. **`.code0/tasks/6b23f49386ad9a17e291fd52.md`** — Incremental roadmap task artifact.
+6. **`.code0/tasks/6b24f4c29fdaa47ee65173a4.md`** — Incremental roadmap task artifact.
+7. **`.code0/tasks/6b24fea61e966c2ba1d41fdb.md`** — Incremental roadmap task artifact.
 
-2. **`.code0/tasks/6b23826a86ad9a17e291ae18` follow-up & `.code0/tasks/6b23a5bdad5632a2415f7c6b.md`**
-   - Scope: Phase 2 backend developer authentication (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `User` model, `authService`, `authController`, `requireAuth`, `validateBody`, `authSchemas`, `auth.test.js`).
-   - Status in file: `[x] Implementing developer authentication`.
+## Key Issues Identified & Corrected Across Verification
 
-## Issues Identified & Corrected During Verification
-
-- Removed real MongoDB Atlas credentials from `server/.env.example` and replaced them with safe placeholder values (`CLIENT_URL`, `JWT_EXPIRES_IN`, `JWT_SECRET`).
-- Added `client/.env.example` with `VITE_API_URL=http://localhost:5000/api`.
-- Removed the accidental self-referential `"featuregate-server": "file:"` dependency from `server/package.json`.
-- Separated health check logic into `server/src/services/healthService.js` and `server/src/controllers/healthController.js`, added ISO `timestamp` to `GET /api/health`, and allowed `server.js` to start in degraded mode (HTTP `503` on `/api/health`) if MongoDB is unavailable on startup.
-- Updated `server/src/tests/health.test.js` (connected 200, disconnected 503, 404, 400 malformed JSON, 403 CORS, 500 error handler) and updated `server/src/tests/auth.test.js` to use an isolated in-memory Mongoose `User` mock so tests run deterministically without a local `mongod` service.
-- Added live `GET /api/health` status fetching with Axios, Lucide icons, and Sonner toast feedback on the minimal `client/src/App.jsx` landing page.
-- Completed Phase 2 frontend developer authentication (`client/src/lib/authStorage.js`, `client/src/lib/api.js`, `client/src/context/AuthContext.jsx`, `Navbar.jsx`, `AuthLayout.jsx`, `ProtectedRoute.jsx`, `PublicOnlyRoute.jsx`, `LandingPage.jsx`, `LoginPage.jsx`, `RegisterPage.jsx`, `WorkspacePage.jsx`, `NotFoundPage.jsx`) and added edge-case auth tests in `server/src/tests/auth.test.js`.
+- **Environment & packaging**: Removed leaked credentials from `server/.env.example`, added `client/.env.example`, and removed an accidental self-referential dependency in `server/package.json`.
+- **Health & degraded startup**: Separated `healthService` / `healthController`, added ISO `timestamp`, and returned HTTP `503` when MongoDB is unavailable.
+- **Auth & CSRF hardening**: Migrated JWT storage out of `localStorage` into HttpOnly `SameSite=Lax` cookies (`GET /api/v1/auth/me` restoration), scoped `authLimiter` exclusively to `POST /register` and `POST /login` so `/me` refreshes cannot lock users out, deduplicated `requireAuth` DB lookups across nested routers, and enforced `Origin` + `X-CSRF-Token` on all authenticated state-changing endpoints.
+- **API keys, evaluation & transactions**: Extracted shared `runInTransaction` and `modelHelpers` utilities, fixed `invalidKeyLimiter` (`requestWasSuccessful`) so valid-key `400` errors do not exhaust auth-failure rate limits, validated `CLIENT_URL`/`CLIENT_ORIGINS` format, and removed dead exports.
+- **Dashboard & client reliability**: Built full multi-page dashboard (`AppLayout`, `ProjectsPage`, `ProjectOverviewPage`, `ProjectFlagsPage`, `ProjectApiKeysPage`, `ProjectPlaygroundPage`, `ProjectAuditLogsPage`, `ProjectSettingsPage`), added React `ErrorBoundary`, decoupled post-mutation list refreshes from creation errors, fixed dialog focus restoration (`initialFocusRef` instead of `autoFocus`), guarded client audit date ranges, added mobile `Sidebar` keyboard-visibility isolation, and handled `ECONNABORTED` timeouts cleanly.
+- **JobNest Phase 8 integration**: Integrated `job_recommendations` in `C:\Users\smush\OneDrive\Documents\JobSeek` via `POST /api/v1/evaluate` with fail-open fallback (`2000ms` timeout), backend enforcement (`isAuthenticated` + ownership check + `requireFeature`), Redux state (`blacklist: ['featureFlags']`), and `GET /api/v1/features`.

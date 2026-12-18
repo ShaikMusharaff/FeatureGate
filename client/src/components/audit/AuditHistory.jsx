@@ -39,21 +39,41 @@ export default function AuditHistory({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const filters = useMemo(
-    () => ({
+  const dateRangeError = useMemo(() => {
+    if (!startDate || !endDate) return "";
+    const startMs = new Date(`${startDate}T00:00:00`).getTime();
+    const endMs = new Date(`${endDate}T23:59:59.999`).getTime();
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+      return "Please select valid start and end dates.";
+    }
+    if (startMs > endMs) {
+      return "The 'From' date cannot be later than the 'To' date.";
+    }
+    return "";
+  }, [endDate, startDate]);
+
+  const filters = useMemo(() => {
+    const startObj = startDate ? new Date(`${startDate}T00:00:00`) : null;
+    const endObj = endDate ? new Date(`${endDate}T23:59:59.999`) : null;
+    return {
       ...(environmentId ? { environmentId } : {}),
       ...(action ? { action } : {}),
       ...(resourceType ? { resourceType } : {}),
       ...(resourceId ? { resourceId } : {}),
-      ...(startDate ? { startDate: new Date(`${startDate}T00:00:00`).toISOString() } : {}),
-      ...(endDate ? { endDate: new Date(`${endDate}T23:59:59.999`).toISOString() } : {}),
+      ...(startObj && !Number.isNaN(startObj.getTime()) ? { startDate: startObj.toISOString() } : {}),
+      ...(endObj && !Number.isNaN(endObj.getTime()) ? { endDate: endObj.toISOString() } : {}),
       page,
       limit: 20,
-    }),
-    [action, endDate, environmentId, page, resourceId, resourceType, startDate],
-  );
+    };
+  }, [action, endDate, environmentId, page, resourceId, resourceType, startDate]);
 
   useEffect(() => {
+    if (dateRangeError) {
+      setLoading(false);
+      setError(dateRangeError);
+      return undefined;
+    }
+
     const controller = new AbortController();
     setLoading(true);
     setError("");
@@ -70,7 +90,7 @@ export default function AuditHistory({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [filters, projectId, refreshKey]);
+  }, [dateRangeError, filters, projectId, refreshKey]);
 
   const clearFilters = useCallback(() => {
     setEnvironmentId("");

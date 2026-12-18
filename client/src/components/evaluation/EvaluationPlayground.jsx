@@ -204,7 +204,7 @@ export default function EvaluationPlayground({ projectId, environment, environme
                       <code className="text-xs text-slate-600 dark:text-slate-400">{result.reason}</code>
                     </div>
                   </div>
-                  {result.bucket !== null ? (
+                  {result.bucket !== null && result.bucket !== undefined ? (
                     <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-right dark:border-slate-700 dark:bg-slate-950">
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                         User bucket

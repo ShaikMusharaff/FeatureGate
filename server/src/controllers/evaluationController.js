@@ -10,7 +10,6 @@ function noStore(res) {
 }
 
 export async function evaluateApplicationFlag(req, res, next) {
-  noStore(res);
   try {
     const decision = await evaluateOne(
       buildEvaluationContext(req.evaluationContext),
@@ -31,7 +30,6 @@ export async function evaluateApplicationFlag(req, res, next) {
 }
 
 export async function evaluateApplicationFlags(req, res, next) {
-  noStore(res);
   try {
     const decisions = await evaluateMany(
       buildEvaluationContext(req.evaluationContext),

@@ -99,13 +99,21 @@ export function useFeatureFlags(projectId) {
 
   const addFlag = useCallback(
     async (payload) => {
+      let created;
       try {
-        await createFeatureFlag(projectId, payload);
+        created = await createFeatureFlag(projectId, payload);
         toast.success("Feature flag created with safe defaults in all environments.");
-        await refresh();
       } catch (requestError) {
         toast.error(extractApiError(requestError, "Unable to create feature flag.").message);
         throw requestError;
+      }
+
+      try {
+        await refresh();
+      } catch {
+        if (created) {
+          setFlags((current) => [created, ...current.filter((flag) => flag._id !== created._id)]);
+        }
       }
     },
     [projectId, refresh],

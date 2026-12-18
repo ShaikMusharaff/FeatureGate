@@ -14,6 +14,7 @@ const invalidKeyLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => res.statusCode !== 401,
   message: { error: { message: "Too many evaluation authentication attempts" } },
 });
 

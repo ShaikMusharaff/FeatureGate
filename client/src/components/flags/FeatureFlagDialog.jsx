@@ -26,12 +26,14 @@ export default function FeatureFlagDialog({ mode, flag, onClose, onCreate, onSav
   const [error, setError] = useState("");
   const isDelete = mode === "delete";
   const dialogRef = useRef(null);
+  const initialFocusRef = useRef(null);
 
   useDialogAccessibility({
     open: true,
     disabled: submitting,
     onClose,
     dialogRef,
+    initialFocusRef,
   });
 
   function changeName(value) {
@@ -114,7 +116,7 @@ export default function FeatureFlagDialog({ mode, flag, onClose, onCreate, onSav
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
           {error ? (
             <div
               role="alert"
@@ -137,8 +139,8 @@ export default function FeatureFlagDialog({ mode, flag, onClose, onCreate, onSav
                 Feature key
               </label>
               <input
+                ref={initialFocusRef}
                 id="delete-flag-key"
-                autoFocus
                 value={confirmationKey}
                 onChange={(event) => setConfirmationKey(event.target.value)}
                 className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-rose-500 focus:outline-none focus:ring-1 focus:ring-rose-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
@@ -151,8 +153,8 @@ export default function FeatureFlagDialog({ mode, flag, onClose, onCreate, onSav
                   Feature name
                 </label>
                 <input
+                  ref={initialFocusRef}
                   id="flag-name"
-                  autoFocus
                   required
                   minLength={2}
                   maxLength={80}

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { LogOut, Menu, Moon, Sun, User as UserIcon } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -12,17 +13,22 @@ export default function Header({ onOpenSidebar }) {
   const { activeProject } = useProjectContext();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const environments = activeProject?.environments ?? [];
   const selectedEnvironment = activeProject?.selectedEnvironment ?? "";
 
   async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
     try {
       await logout();
       toast.success("Signed out");
       navigate("/login", { replace: true });
     } catch {
       toast.error("Unable to end your session. Please try again.");
+    } finally {
+      setLoggingOut(false);
     }
   }
 
@@ -67,11 +73,12 @@ export default function Header({ onOpenSidebar }) {
 
           <button
             type="button"
+            disabled={loggingOut}
             onClick={() => void handleLogout()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Sign out</span>
+            <span>{loggingOut ? "Signing out..." : "Sign out"}</span>
           </button>
         </div>
       </div>

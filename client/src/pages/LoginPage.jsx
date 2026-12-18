@@ -10,7 +10,10 @@ export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTo = location.state?.from?.pathname || "/dashboard";
+  const fromState = location.state?.from;
+  const redirectTo = fromState
+    ? `${fromState.pathname || "/dashboard"}${fromState.search || ""}`
+    : "/dashboard";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

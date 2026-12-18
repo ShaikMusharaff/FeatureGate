@@ -25,8 +25,17 @@ if (!parsed.success) {
 const rawOrigins = parsed.data.CLIENT_ORIGINS ?? parsed.data.CLIENT_URL ?? "http://localhost:5173";
 const clientOrigins = rawOrigins
   .split(",")
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
   .filter(Boolean);
+
+if (
+  clientOrigins.length === 0 ||
+  clientOrigins.some((origin) => origin === "*" || !/^https?:\/\/[^/\s]+$/i.test(origin))
+) {
+  throw new Error(
+    "Invalid environment configuration: CLIENT_URL/CLIENT_ORIGINS must contain explicit http(s) origins without wildcards or paths",
+  );
+}
 
 export const config = Object.freeze({
   ...parsed.data,

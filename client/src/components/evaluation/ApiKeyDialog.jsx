@@ -12,6 +12,7 @@ export default function ApiKeyDialog({ projectId, environment, onClose, onCreate
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const dialogRef = useRef(null);
+  const inputRef = useRef(null);
 
   const handleClose = useCallback(() => {
     setCreatedKey(null);
@@ -23,6 +24,7 @@ export default function ApiKeyDialog({ projectId, environment, onClose, onCreate
     disabled: submitting,
     onClose: handleClose,
     dialogRef,
+    initialFocusRef: inputRef,
   });
 
   async function handleSubmit(event) {
@@ -38,8 +40,12 @@ export default function ApiKeyDialog({ projectId, environment, onClose, onCreate
     try {
       const key = await createEnvironmentApiKey(projectId, environment._id, trimmedName);
       setCreatedKey(key);
-      await onCreated();
       toast.success("API key generated. Copy the secret now; it cannot be shown again.");
+      try {
+        await onCreated();
+      } catch {
+        toast.warning("API key created, but the key list could not be refreshed automatically.");
+      }
     } catch (requestError) {
       const parsed = extractApiError(requestError, "Unable to generate an API key.");
       setError(parsed.message);
@@ -135,7 +141,7 @@ export default function ApiKeyDialog({ projectId, environment, onClose, onCreate
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
             {error ? (
               <div
                 role="alert"
@@ -149,8 +155,8 @@ export default function ApiKeyDialog({ projectId, environment, onClose, onCreate
                 Key name
               </label>
               <input
+                ref={inputRef}
                 id="api-key-name"
-                autoFocus
                 required
                 minLength={2}
                 maxLength={80}

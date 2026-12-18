@@ -3,12 +3,7 @@ import AuditLog from "../models/AuditLog.js";
 import Environment from "../models/Environment.js";
 import FeatureFlag from "../models/FeatureFlag.js";
 import Project from "../models/Project.js";
-
-const DEFAULT_ENVIRONMENT_ORDER = ["development", "staging", "production"];
-
-function toPlain(document) {
-  return document?.toObject ? document.toObject() : document;
-}
+import { sortEnvironments, toPlain } from "../utils/modelHelpers.js";
 
 function serializeRecentLog(log) {
   return {
@@ -65,12 +60,8 @@ export async function getWorkspaceSummary(ownerId) {
   for (const environment of environments) {
     environmentsByProject.get(String(environment.projectId))?.push(toPlain(environment));
   }
-  for (const list of environmentsByProject.values()) {
-    list.sort(
-      (a, b) =>
-        DEFAULT_ENVIRONMENT_ORDER.indexOf(a.key) -
-        DEFAULT_ENVIRONMENT_ORDER.indexOf(b.key),
-    );
+  for (const [key, list] of environmentsByProject.entries()) {
+    environmentsByProject.set(key, sortEnvironments(list));
   }
 
   const flagCountByProject = new Map();

@@ -8,6 +8,10 @@ function unauthorized(res) {
 }
 
 export async function requireAuth(req, res, next) {
+  if (req.user) {
+    return next();
+  }
+
   const token = req.cookies?.[config.authCookieName];
   if (!token) {
     return unauthorized(res);

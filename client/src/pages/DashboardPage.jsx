@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   ChevronRight,
@@ -27,21 +27,35 @@ export default function DashboardPage() {
   const [dialog, setDialog] = useState(null);
   const [activeProject, setActiveProject] = useState(null);
   const navigate = useNavigate();
+  const controllerRef = useRef(null);
 
   const loadSummary = useCallback(async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setLoading(true);
     setError("");
     try {
-      setSummary(await fetchDashboardSummary());
+      const nextSummary = await fetchDashboardSummary(controller.signal);
+      if (!controller.signal.aborted) {
+        setSummary(nextSummary);
+      }
     } catch (requestError) {
-      setError(extractApiError(requestError, "Unable to load workspace summary.").message);
+      if (requestError?.name !== "CanceledError" && requestError?.name !== "AbortError") {
+        setError(extractApiError(requestError, "Unable to load workspace summary.").message);
+      }
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void loadSummary();
+    return () => {
+      controllerRef.current?.abort();
+    };
   }, [loadSummary]);
 
   function openDialog(mode, project = null) {
@@ -221,12 +235,7 @@ export default function DashboardPage() {
           project={activeProject}
           onClose={() => setDialog(null)}
           onSaved={loadSummary}
-          onDeleted={async () => {
-            await loadSummary();
-            if (activeProject?._id && window.location.pathname.startsWith(`/projects/${activeProject._id}`)) {
-              navigate("/dashboard", { replace: true });
-            }
-          }}
+          onDeleted={loadSummary}
         />
       ) : null}
     </div>

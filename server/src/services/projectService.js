@@ -1,17 +1,17 @@
-import mongoose from "mongoose";
 import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from "../constants/auditActions.js";
 import AuditLog from "../models/AuditLog.js";
 import Environment from "../models/Environment.js";
 import FeatureFlag from "../models/FeatureFlag.js";
 import ApiKey from "../models/ApiKey.js";
 import Project from "../models/Project.js";
+import {
+  DEFAULT_ENVIRONMENTS,
+  isValidObjectIdHex,
+  sortEnvironments,
+  toPlain,
+} from "../utils/modelHelpers.js";
+import { runInTransaction } from "../utils/transaction.js";
 import { createAuditLog } from "./auditService.js";
-
-const DEFAULT_ENVIRONMENTS = [
-  { name: "Development", key: "development" },
-  { name: "Staging", key: "staging" },
-  { name: "Production", key: "production" },
-];
 
 export class ProjectOperationError extends Error {
   constructor(message, status) {
@@ -39,52 +39,23 @@ function projectKeyFromName(name) {
   return key;
 }
 
-function toPlain(document) {
-  return document?.toObject ? document.toObject() : document;
-}
-
-function isDuplicateKey(error) {
-  return error?.code === 11000;
-}
-
-function isTransactionUnsupported(error) {
-  return error?.code === 20 ||
-    error?.codeName === "IllegalOperation" ||
-    /transaction numbers are only allowed|does not support transactions/i.test(error?.message ?? "");
-}
-
 async function withTransaction(operation) {
-  const session = await mongoose.startSession();
-  try {
-    let result;
-    await session.withTransaction(async () => {
-      result = await operation(session);
-    });
-    return result;
-  } catch (error) {
-    if (isTransactionUnsupported(error)) {
-      throw new ProjectOperationError(
-        "Project and environment changes require a MongoDB replica set or sharded cluster with transaction support",
-        503,
-      );
-    }
-    if (isDuplicateKey(error)) {
-      throw new ProjectOperationError("A project with this key already exists", 409);
-    }
-    throw error;
-  } finally {
-    await session.endSession();
-  }
+  return runInTransaction(operation, {
+    ErrorClass: ProjectOperationError,
+    unsupportedMessage:
+      "Project and environment changes require a MongoDB replica set or sharded cluster with transaction support",
+    onDuplicateKey: () => new ProjectOperationError("A project with this key already exists", 409),
+  });
 }
 
 async function getEnvironmentsByProjectIds(projectIds) {
   if (projectIds.length === 0) return new Map();
 
-  const environments = await Environment.find({
-    projectId: { $in: projectIds },
-  });
-  const order = new Map(DEFAULT_ENVIRONMENTS.map(({ key }, index) => [key, index]));
-  environments.sort((a, b) => order.get(a.key) - order.get(b.key));
+  const environments = sortEnvironments(
+    await Environment.find({
+      projectId: { $in: projectIds },
+    }),
+  );
 
   const grouped = new Map(projectIds.map((id) => [id.toString(), []]));
   for (const environment of environments) {
@@ -155,9 +126,7 @@ export async function getOwnedProject(ownerId, projectId) {
   const project = await Project.findOne({ _id: projectId, ownerId });
   if (!project) return null;
 
-  const environments = await Environment.find({ projectId });
-  const order = new Map(DEFAULT_ENVIRONMENTS.map(({ key }, index) => [key, index]));
-  environments.sort((a, b) => order.get(a.key) - order.get(b.key));
+  const environments = sortEnvironments(await Environment.find({ projectId }));
 
   return {
     ...toPlain(project),
@@ -202,9 +171,9 @@ export async function updateOwnedProject(ownerId, projectId, updates, actorName)
       }, session);
     }
 
-    const environments = await Environment.find({ projectId }, null, { session });
-    const order = new Map(DEFAULT_ENVIRONMENTS.map(({ key }, index) => [key, index]));
-    environments.sort((a, b) => order.get(a.key) - order.get(b.key));
+    const environments = sortEnvironments(
+      await Environment.find({ projectId }, null, { session }),
+    );
     return {
       ...toPlain(project),
       environments: environments.map(toPlain),
@@ -232,12 +201,10 @@ export async function listOwnedEnvironments(ownerId, projectId) {
   const projectExists = await Project.exists({ _id: projectId, ownerId });
   if (!projectExists) return null;
 
-  const environments = await Environment.find({ projectId });
-  const order = new Map(DEFAULT_ENVIRONMENTS.map(({ key }, index) => [key, index]));
-  environments.sort((a, b) => order.get(a.key) - order.get(b.key));
+  const environments = sortEnvironments(await Environment.find({ projectId }));
   return environments.map(toPlain);
 }
 
 export function isValidProjectId(projectId) {
-  return mongoose.isObjectIdOrHexString(projectId);
+  return isValidObjectIdHex(projectId);
 }

@@ -22,16 +22,6 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
-  const clearSession = useCallback(() => {
-    setUser(null);
-  }, []);
-
-  const refreshUser = useCallback(async () => {
-    const currentUser = await fetchCurrentUser();
-    setUser(currentUser);
-    return currentUser;
-  }, []);
-
   useEffect(() => onUnauthorizedResponse(() => {
     setUser(null);
   }), []);
@@ -89,10 +79,8 @@ export function AuthProvider({ children }) {
       login,
       register,
       logout,
-      clearSession,
-      refreshUser,
     }),
-    [user, initializing, login, register, logout, clearSession, refreshUser],
+    [user, initializing, login, register, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

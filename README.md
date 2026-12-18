@@ -1,6 +1,6 @@
 # FeatureGate
 
-FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository currently includes the Phase 1 foundation, Phase 2 developer authentication, Phase 3 project/environment management, Phase 4 feature flag configuration management, Phase 5 evaluation/API key management, Phase 6 management audit history, and Phase 7 completed developer dashboard UI. Advanced targeting and an official SDK remain out of scope for this MVP.
+FeatureGate is a dynamic feature-flag and release-management platform built incrementally as a MERN application. The repository includes the Phase 1 foundation, Phase 2 developer authentication, Phase 3 project/environment management, Phase 4 feature flag configuration management, Phase 5 deterministic evaluation and API key management, Phase 6 management audit history, Phase 7 developer dashboard UI, Phase 8 JobNest recommendation integration, and Phase 9 security/reliability hardening and comprehensive testing (see [TESTING.md](TESTING.md)). Advanced per-user targeting rules and an official published SDK remain out of scope for this assessment.
 
 ## Stack
 
@@ -74,9 +74,14 @@ FeatureGate is a dynamic feature-flag and release-management platform built incr
 The JWT is never returned in JSON or stored by the frontend. It is an HttpOnly,
 `SameSite=Lax`, path `/` cookie; it is marked `Secure` in production and expires
 with the JWT. Browser requests use credentialed CORS from the configured
-`CLIENT_URL` (or comma-separated `CLIENT_ORIGINS` allowlist). State-changing
-auth requests require an allowlisted `Origin`; logout also requires the random
-CSRF cookie value in `X-CSRF-Token`.
+`CLIENT_URL` (or comma-separated `CLIENT_ORIGINS` allowlist). All
+state-changing management endpoints (`POST`/`PATCH`/`DELETE` for auth, projects,
+flags, environment configs, API keys, and playground evaluation) enforce an
+allowlisted `Origin`, and all authenticated state-changing endpoints require the
+`featuregate_csrf` cookie value in `X-CSRF-Token` (`POST /api/v1/register` and
+`POST /api/v1/login` enforce `Origin`). External SDK calls to
+`/api/v1/evaluate` authenticate exclusively via Bearer API keys and reject
+session cookies.
 
 This same-site setup is intended for a frontend and API on the same site. If
 they must be deployed on different sites, cookies require `SameSite=None;
@@ -123,8 +128,8 @@ unchanged. Concurrent updates to different environments target separate
 array elements; concurrent writes to the same field use last-write-wins
 semantics. Disabling a flag preserves its rollout percentage. Rollout values
 describe eligibility configuration, not an exact measured percentage of
-active users. These values are not evaluated against users in Phase 4; the
-deterministic evaluation engine is deferred to Phase 5.
+active users. Runtime eligibility is calculated by the SHA-256 deterministic
+evaluation engine described below.
 
 Project reads and flag/environment writes constrain resources by their parent
 project and authenticated owner. Inaccessible projects or flags return `404`.
@@ -304,8 +309,9 @@ async function isFeatureEnabled(flagKey, userId, fallback = false) {
 Choose fallback behavior for each feature: newly introduced or sensitive
 functionality should generally default off, while existing availability-critical
 behavior may need a different explicit fallback. A valid disabled result is
-different from timeout, 429, or service failure. The project details page
-includes the API-key manager, developer evaluation playground, and copyable
+different from timeout, 429, or service failure. Dedicated project views
+(`/projects/:projectId/api-keys` and `/projects/:projectId/playground`) provide
+the environment API-key manager, developer evaluation playground, and copyable
 single/bulk integration examples.
 
 ## Frontend Dashboard Architecture (Phase 7)
@@ -359,9 +365,11 @@ The React + Vite frontend (`client/src/`) uses a responsive authenticated shell 
 - `CLIENT_URL` (or comma-separated `CLIENT_ORIGINS`) restricts allowed browser origins via credentialed CORS.
 - `JWT_SECRET` must be at least 32 characters; `JWT_EXPIRES_IN` defaults to `1d`. Tokens use HS256.
 - The frontend does not persist or read the JWT; session restoration calls the protected `/api/v1/auth/me` endpoint.
-- Login and registration set an HttpOnly, SameSite=Lax session cookie with Path `/`, Secure in production, and a lifetime matching the JWT. Browser clients send credentials; the CSRF cookie is readable by JavaScript and is sent as `X-CSRF-Token` for logout.
+- Login and registration set an HttpOnly, SameSite=Lax session cookie with Path `/`, Secure in production, and a lifetime matching the JWT. Browser clients send credentials; the `featuregate_csrf` cookie is readable by JavaScript and is sent as `X-CSRF-Token` across all authenticated state-changing requests (projects, flags, environment updates, API keys, playground evaluation, and logout).
 - Cross-site frontend/API deployment requires `SameSite=None; Secure`, HTTPS, explicit credentialed CORS origins, and a CSRF strategy suited to that deployment. Never use wildcard CORS origins with credentials.
+- If deploying behind a reverse proxy or load balancer, configure Express `trust proxy` so rate limiters (`authLimiter`, global `/api` limiter, and `invalidKeyLimiter`) attribute traffic by real client IP rather than the proxy IP.
 - Logout clears the browser cookies but cannot revoke a JWT that has already been stolen; it remains valid until expiry. Server-side token revocation is not implemented.
+- Dependency audit note (`npm.cmd audit --json`): client has `0` known vulnerabilities; server reports `8` advisories (`mongoose`/driver `critical`, `zod` `high`, dev-only `vitest`/`nodemon`), whose automatic upgrades require major version bumps (`mongoose` v9, `zod` v4, `vitest` v5) avoided during assessment hardening. Plan major-version upgrades before production deployment. See [TESTING.md](TESTING.md) for full verification details.
 
 ## Real-World Integration Example: JobNest
 

@@ -67,6 +67,14 @@ export function extractApiError(error, fallback = "Something went wrong") {
     };
   }
 
+  if (!error?.response && error?.code === "ECONNABORTED") {
+    return {
+      message: "Request timed out. Check that the FeatureGate server is responsive.",
+      details: [],
+      status: null,
+    };
+  }
+
   if (!error?.response && error?.code === "ERR_NETWORK") {
     return {
       message: "Cannot connect to the FeatureGate server. Check that the API is running.",

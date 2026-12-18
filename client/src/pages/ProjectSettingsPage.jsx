@@ -227,7 +227,6 @@ export default function ProjectSettingsPage() {
           mode="delete"
           project={project}
           onClose={() => setDeleteDialogOpen(false)}
-          onSaved={reloadProject}
           onDeleted={async () => {
             navigate("/projects", { replace: true });
           }}

@@ -47,6 +47,9 @@ describe("deterministic evaluation bucketing", () => {
   });
 
   it("uses stable buckets across rollout changes, so eligibility is monotonic", () => {
+    let count25 = 0;
+    let count50 = 0;
+    let count75 = 0;
     for (let index = 0; index < 10_000; index += 1) {
       const userId = `user-${index}`;
       const eligibilityAt = (rolloutPercentage) => evaluateFlag(
@@ -57,8 +60,36 @@ describe("deterministic evaluation bucketing", () => {
       const at25 = eligibilityAt(25);
       const at50 = eligibilityAt(50);
       const at75 = eligibilityAt(75);
+      const at100 = eligibilityAt(100);
       expect(at25 && !at50).toBe(false);
       expect(at50 && !at75).toBe(false);
+      expect(at75 && !at100).toBe(false);
+      expect(at100).toBe(true);
+      if (at25) count25 += 1;
+      if (at50) count50 += 1;
+      if (at75) count75 += 1;
+    }
+
+    // Statistical tolerance (+/-2% on 10,000 samples) for SHA-256 uniform bucketing.
+    expect(count25).toBeGreaterThan(2300);
+    expect(count25).toBeLessThan(2700);
+    expect(count50).toBeGreaterThan(4800);
+    expect(count50).toBeLessThan(5200);
+    expect(count75).toBeGreaterThan(7300);
+    expect(count75).toBeLessThan(7700);
+  });
+
+  it("does not rely on Math.random for deterministic rollout decisions", () => {
+    const originalRandom = Math.random;
+    Math.random = () => {
+      throw new Error("Math.random must not be used for flag bucketing");
+    };
+    try {
+      const first = evaluateFlag(flag(), context, "stable-user-check");
+      const second = evaluateFlag(flag(), context, "stable-user-check");
+      expect(first).toEqual(second);
+    } finally {
+      Math.random = originalRandom;
     }
   });
 

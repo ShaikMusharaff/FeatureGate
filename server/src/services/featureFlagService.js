@@ -1,11 +1,15 @@
-import mongoose from "mongoose";
 import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from "../constants/auditActions.js";
 import Environment from "../models/Environment.js";
 import FeatureFlag from "../models/FeatureFlag.js";
 import Project from "../models/Project.js";
+import {
+  DEFAULT_ENVIRONMENT_ORDER,
+  isValidObjectIdHex,
+  sortEnvironments,
+  toPlain,
+} from "../utils/modelHelpers.js";
+import { runInTransaction } from "../utils/transaction.js";
 import { createAuditLog } from "./auditService.js";
-
-const ENVIRONMENT_ORDER = ["development", "staging", "production"];
 
 export class FeatureFlagOperationError extends Error {
   constructor(message, status) {
@@ -13,10 +17,6 @@ export class FeatureFlagOperationError extends Error {
     this.name = "FeatureFlagOperationError";
     this.status = status;
   }
-}
-
-function toPlain(document) {
-  return document?.toObject ? document.toObject() : document;
 }
 
 function keyFromName(name) {
@@ -38,34 +38,14 @@ function keyFromName(name) {
   return key;
 }
 
-function isTransactionUnsupported(error) {
-  return error?.code === 20 ||
-    error?.codeName === "IllegalOperation" ||
-    /transaction numbers are only allowed|does not support transactions/i.test(error?.message ?? "");
-}
-
 async function inTransaction(operation) {
-  const session = await mongoose.startSession();
-  try {
-    let result;
-    await session.withTransaction(async () => {
-      result = await operation(session);
-    });
-    return result;
-  } catch (error) {
-    if (isTransactionUnsupported(error)) {
-      throw new FeatureFlagOperationError(
-        "Feature flag changes require a MongoDB replica set or sharded cluster with transaction support",
-        503,
-      );
-    }
-    if (error?.code === 11000) {
-      throw new FeatureFlagOperationError("A feature flag with this key already exists in this project", 409);
-    }
-    throw error;
-  } finally {
-    await session.endSession();
-  }
+  return runInTransaction(operation, {
+    ErrorClass: FeatureFlagOperationError,
+    unsupportedMessage:
+      "Feature flag changes require a MongoDB replica set or sharded cluster with transaction support",
+    onDuplicateKey: () =>
+      new FeatureFlagOperationError("A feature flag with this key already exists in this project", 409),
+  });
 }
 
 async function ownedProject(ownerId, projectId, options = {}) {
@@ -96,11 +76,12 @@ export async function createProjectFlag(ownerId, projectId, values, actorName) {
     );
     if (!project) return null;
 
-    const environments = await Environment.find({ projectId }, null, { session });
-    environments.sort((a, b) => ENVIRONMENT_ORDER.indexOf(a.key) - ENVIRONMENT_ORDER.indexOf(b.key));
+    const environments = sortEnvironments(
+      await Environment.find({ projectId }, null, { session }),
+    );
     if (
-      environments.length !== ENVIRONMENT_ORDER.length ||
-      environments.some((environment, index) => environment.key !== ENVIRONMENT_ORDER[index])
+      environments.length !== DEFAULT_ENVIRONMENT_ORDER.length ||
+      environments.some((environment, index) => environment.key !== DEFAULT_ENVIRONMENT_ORDER[index])
     ) {
       throw new FeatureFlagOperationError(
         "The project must have Development, Staging, and Production environments before creating flags",
@@ -294,12 +275,11 @@ export async function updateProjectFlagEnvironment(
       environmentName: environment.name,
       previousValue,
       newValue,
-      changedFields: Object.keys(changed),
     }, session);
     return toPlain(flag);
   });
 }
 
 export function isValidFeatureFlagId(id) {
-  return mongoose.isObjectIdOrHexString(id);
+  return isValidObjectIdHex(id);
 }

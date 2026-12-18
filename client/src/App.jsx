@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Loader2 } from "lucide-react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import ErrorBoundary from "./components/common/ErrorBoundary.jsx";
 import AppLayout from "./components/layout/AppLayout.jsx";
 import PublicLayout from "./components/layout/PublicLayout.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
@@ -33,8 +34,9 @@ function RouteFallback() {
 
 export default function App() {
   return (
-    <Suspense fallback={<RouteFallback />}>
-      <Routes>
+    <ErrorBoundary>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
         <Route element={<PublicLayout />}>
           <Route path="/" element={<LandingPage />} />
 
@@ -64,6 +66,7 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
-    </Suspense>
+      </Suspense>
+    </ErrorBoundary>
   );
 }

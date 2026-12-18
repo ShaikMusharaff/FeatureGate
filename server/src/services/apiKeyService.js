@@ -1,9 +1,10 @@
-import mongoose from "mongoose";
 import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from "../constants/auditActions.js";
 import ApiKey from "../models/ApiKey.js";
 import Environment from "../models/Environment.js";
 import Project from "../models/Project.js";
 import { getApiKeyPrefix, generateApiKey, hashApiKey } from "../utils/apiKey.js";
+import { isValidObjectIdHex } from "../utils/modelHelpers.js";
+import { runInTransaction } from "../utils/transaction.js";
 import { createAuditLog } from "./auditService.js";
 
 export class ApiKeyOperationError extends Error {
@@ -12,12 +13,6 @@ export class ApiKeyOperationError extends Error {
     this.name = "ApiKeyOperationError";
     this.status = status;
   }
-}
-
-function isUnsupportedTransaction(error) {
-  return error?.code === 20 ||
-    error?.codeName === "IllegalOperation" ||
-    /transaction numbers are only allowed|does not support transactions/i.test(error?.message ?? "");
 }
 
 function serializeApiKey(apiKey) {
@@ -42,18 +37,16 @@ async function ownedEnvironment(ownerId, projectId, environmentId, options = {})
 }
 
 export async function createEnvironmentApiKey(ownerId, projectId, environmentId, name, actorName) {
-  const session = await mongoose.startSession();
   const plaintext = generateApiKey();
-  try {
-    let created;
-    await session.withTransaction(async () => {
+  const created = await runInTransaction(
+    async (session) => {
       // The parent write coordinates key creation with transactional project deletion.
       const project = await Project.findOneAndUpdate(
         { _id: projectId, ownerId },
         { $inc: { apiKeyMutationVersion: 1 } },
         { new: true, session },
       );
-      if (!project) return;
+      if (!project) return null;
 
       const environment = await Environment.findOne({
         _id: environmentId,
@@ -94,26 +87,19 @@ export async function createEnvironmentApiKey(ownerId, projectId, environmentId,
           status: "active",
         },
       }, session);
-      created = apiKey;
-    });
+      return apiKey;
+    },
+    {
+      ErrorClass: ApiKeyOperationError,
+      unsupportedMessage: "API key creation requires MongoDB transaction support",
+      onDuplicateKey: () =>
+        new ApiKeyOperationError("Unable to create API key; please retry", 503),
+    },
+  );
 
-    return created
-      ? { ...serializeApiKey(created), apiKey: plaintext }
-      : null;
-  } catch (error) {
-    if (isUnsupportedTransaction(error)) {
-      throw new ApiKeyOperationError(
-        "API key creation requires MongoDB transaction support",
-        503,
-      );
-    }
-    if (error?.code === 11000) {
-      throw new ApiKeyOperationError("Unable to create API key; please retry", 503);
-    }
-    throw error;
-  } finally {
-    await session.endSession();
-  }
+  return created
+    ? { ...serializeApiKey(created), apiKey: plaintext }
+    : null;
 }
 
 export async function listEnvironmentApiKeys(ownerId, projectId, environmentId) {
@@ -125,21 +111,18 @@ export async function listEnvironmentApiKeys(ownerId, projectId, environmentId) 
 }
 
 export async function revokeEnvironmentApiKey(ownerId, projectId, environmentId, keyId, actorName) {
-  const session = await mongoose.startSession();
-  try {
-    let result = false;
-    await session.withTransaction(async () => {
+  return runInTransaction(
+    async (session) => {
       const owned = await ownedEnvironment(ownerId, projectId, environmentId, { session });
-      if (!owned) return;
+      if (!owned) return false;
       const previous = await ApiKey.findOne(
         { _id: keyId, projectId, environmentId },
         null,
         { session },
       );
-      if (!previous) return;
+      if (!previous) return false;
       if (previous.revokedAt) {
-        result = true;
-        return;
+        return true;
       }
 
       const revokedAt = new Date();
@@ -148,7 +131,7 @@ export async function revokeEnvironmentApiKey(ownerId, projectId, environmentId,
         { $set: { revokedAt } },
         { new: true, session },
       );
-      if (!key) return;
+      if (!key) return false;
       await createAuditLog({
         projectId,
         environmentId,
@@ -176,20 +159,13 @@ export async function revokeEnvironmentApiKey(ownerId, projectId, environmentId,
           revokedAt,
         },
       }, session);
-      result = true;
-    });
-    return result;
-  } catch (error) {
-    if (isUnsupportedTransaction(error)) {
-      throw new ApiKeyOperationError(
-        "API key revocation requires MongoDB transaction support",
-        503,
-      );
-    }
-    throw error;
-  } finally {
-    await session.endSession();
-  }
+      return true;
+    },
+    {
+      ErrorClass: ApiKeyOperationError,
+      unsupportedMessage: "API key revocation requires MongoDB transaction support",
+    },
+  );
 }
 
 export async function authenticateApiKey(plaintext) {
@@ -218,9 +194,5 @@ export async function getOwnedEvaluationContext(ownerId, projectId, environmentI
 }
 
 export function isValidApiResourceId(id) {
-  return mongoose.isObjectIdOrHexString(id);
-}
-
-export function serializeApiKeyMetadata(apiKey) {
-  return serializeApiKey(apiKey);
+  return isValidObjectIdHex(id);
 }

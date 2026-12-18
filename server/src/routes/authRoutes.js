@@ -15,9 +15,8 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-router.use(authLimiter);
-router.post("/register", requireTrustedOrigin, validateBody(registerSchema), register);
-router.post("/login", requireTrustedOrigin, validateBody(loginSchema), login);
+router.post("/register", authLimiter, requireTrustedOrigin, validateBody(registerSchema), register);
+router.post("/login", authLimiter, requireTrustedOrigin, validateBody(loginSchema), login);
 router.get("/me", requireAuth, currentUser);
 router.post("/logout", requireTrustedOrigin, requireAuth, requireCsrfToken, logout);
 

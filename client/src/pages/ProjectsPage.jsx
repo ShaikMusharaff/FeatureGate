@@ -114,12 +114,7 @@ export default function ProjectsPage() {
           project={activeProject}
           onClose={() => setDialog(null)}
           onSaved={refresh}
-          onDeleted={async () => {
-            await refresh();
-            if (activeProject?._id && window.location.pathname.startsWith(`/projects/${activeProject._id}`)) {
-              navigate("/projects");
-            }
-          }}
+          onDeleted={refresh}
         />
       ) : null}
     </div>

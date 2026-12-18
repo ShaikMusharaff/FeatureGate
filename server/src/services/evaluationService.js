@@ -72,13 +72,3 @@ export async function evaluateMany(context, flagKeys, userId) {
 export function buildEvaluationContext({ projectId, environmentId }) {
   return { projectId: String(projectId), environmentId: String(environmentId) };
 }
-
-export const evaluationReasons = Object.freeze([
-  "FLAG_NOT_FOUND",
-  "CONFIGURATION_NOT_FOUND",
-  "FLAG_DISABLED",
-  "ZERO_ROLLOUT",
-  "FULL_ROLLOUT",
-  "INCLUDED_IN_ROLLOUT",
-  "EXCLUDED_FROM_ROLLOUT",
-]);
