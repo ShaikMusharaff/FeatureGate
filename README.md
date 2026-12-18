@@ -362,3 +362,22 @@ The React + Vite frontend (`client/src/`) uses a responsive authenticated shell 
 - Login and registration set an HttpOnly, SameSite=Lax session cookie with Path `/`, Secure in production, and a lifetime matching the JWT. Browser clients send credentials; the CSRF cookie is readable by JavaScript and is sent as `X-CSRF-Token` for logout.
 - Cross-site frontend/API deployment requires `SameSite=None; Secure`, HTTPS, explicit credentialed CORS origins, and a CSRF strategy suited to that deployment. Never use wildcard CORS origins with credentials.
 - Logout clears the browser cookies but cannot revoke a JWT that has already been stolen; it remains valid until expiry. Server-side token revocation is not implemented.
+
+## Real-World Integration Example: JobNest
+
+FeatureGate integrates with **JobNest** (a separate local MERN job portal running on backend port `8000` and frontend port `5174`) to remotely control its personalized job recommendation system (`job_recommendations`):
+
+- **Flag key**: `job_recommendations`
+- **Backend enforcement**: JobNest calls `POST /api/v1/evaluate` server-side with its environment-scoped Bearer API key and the authenticated user's ID (`req.id`), enforcing decisions before executing ML recommendations.
+- **Deterministic rollout & environments**: Development, Staging, and Production API keys isolate environments, while FeatureGate handles SHA-256 deterministic percentage rollouts and records configuration changes in its audit log.
+- **Fail-open resilience**: Bounded `2000ms` timeout (`AbortSignal.timeout`) falls back safely if FeatureGate is unreachable without altering explicit `false` decisions (`FLAG_DISABLED`, `ZERO_ROLLOUT`, `EXCLUDED_FROM_ROLLOUT`, `FLAG_NOT_FOUND`).
+
+### Standalone Node.js Evaluation Example
+
+You can test FeatureGate's single evaluation API independently using [examples/evaluate-flag.mjs](examples/evaluate-flag.mjs):
+
+```powershell
+$env:FEATUREGATE_URL="http://localhost:5000"
+$env:FEATUREGATE_API_KEY="YOUR_ENVIRONMENT_API_KEY"
+node examples/evaluate-flag.mjs job_recommendations user_123
+```
